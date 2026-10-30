@@ -1,11 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# © 2025 Stephan Hegemann
+# © 2025-2026 Stephan Hegemann
 
 # This script tests the functionality of wgjail-quick
 # It assumes that wgjail-quick is installed and that you have a valid wireguard config file
 
-# Usage: ./wgjail-quick-test.sh </path/to/your/wireguard_config.conf>
+# Usage: ./test-wgjail-quick </path/to/your/wireguard_config.conf> [</path/to/second_wireguard_config.conf>]
+# If you give a second wireguard config file, the chain commands (multihop) are tested too.
 
 # Function to print the result of a test
 print_result() {
@@ -134,6 +135,70 @@ test_generate_portforward_service() {
 	fi
 }
 
+# Function to test the chain-up command
+test_chain_up() {
+	echo "Testing the chain-up command..."
+	if [ "$(id -u)" -eq 0 ]
+	then
+		if wgjail-quick chain-up "$chain_config"
+		then
+			echo "The chain-up command was successful."
+			chain_up_success=true
+		else
+			echo "The chain-up command failed."
+			chain_up_success=false
+		fi
+	fi
+}
+
+# Function to test the list command
+test_list() {
+	echo "Testing the list command..."
+	if [ "$(id -u)" -eq 0 ]
+	then
+		list_output="$(wgjail-quick list)"
+		echo "The list command printed the following wgjails:"
+		echo "$list_output"
+		if [ "$list_output" != '' ]
+		then
+			echo "The list command was successful."
+			list_success=true
+		else
+			echo "The list command failed."
+			list_success=false
+		fi
+	fi
+}
+
+# Function to test the chain-down command
+test_chain_down() {
+	echo "Testing the chain-down command..."
+	if [ "$(id -u)" -eq 0 ]
+	then
+		if wgjail-quick chain-down "$chain_config"
+		then
+			echo "The chain-down command was successful."
+			chain_down_success=true
+		else
+			echo "The chain-down command failed."
+			chain_down_success=false
+		fi
+	fi
+}
+
+# Function to test the generate-chain-service command
+test_generate_chain_service() {
+	echo "Testing the generate-chain-service command..."
+	if wgjail-quick generate-chain-service "$chain_config"
+	then
+		echo "The generate-chain-service command was successful."
+		generate_chain_service_success=true
+	else
+		echo "The generate-chain-service command failed."
+		generate_chain_service_success=false
+	fi
+}
+
 # Function to print the summary of the tests
 print_summary() {
 	echo
@@ -145,11 +210,16 @@ print_summary() {
 	print_result "Generate jail service command" "$generate_jail_service_success"
 	print_result "Generate cmd service command" "$generate_cmd_service_success"
 	print_result "Generate portforward service command" "$generate_portforward_service_success"
+	print_result "Chain-up command" "$chain_up_success"
+	print_result "List command" "$list_success"
+	print_result "Chain-down command" "$chain_down_success"
+	print_result "Generate chain service command" "$generate_chain_service_success"
 }
 
 print_help() {
-		>&2 echo "Usage: sudo wgjail-quick-test.sh </path/to/your/wireguard_config.conf>"
+		>&2 echo "Usage: sudo test-wgjail-quick </path/to/your/wireguard_config.conf> [</path/to/second_wireguard_config.conf>]"
 		>&2 echo "You should run it as root, because otherwise, some tests can't be done."
+		>&2 echo "If you give a second wireguard config file, the chain commands (multihop) are tested too."
 		>&2 echo "Available Options"
 		>&2 echo "-v = verbose"
 		exit 2
@@ -165,7 +235,10 @@ done
 
 # Set the path to the wireguard config file
 shift $(($OPTIND - 1))
-wg_config="$*"
+wg_config="$1"
+
+# Optionally, a second wireguard config file can be given, which is then used to test the chain commands (multihop)
+wg_config2="$2"
 
 # Set the username to use for the exec command
 username="$(whoami)"
@@ -187,6 +260,10 @@ portforward_success=skipped
 generate_jail_service_success=skipped
 generate_cmd_service_success=skipped
 generate_portforward_service_success=skipped
+chain_up_success=skipped
+list_success=skipped
+chain_down_success=skipped
+generate_chain_service_success=skipped
 
 # Check if we are root.
 if [ "$(id -u)" -ne 0 ]
@@ -206,10 +283,25 @@ fi
 tmp_test_dir="$(mktemp -d)"
 trap "rm -rf $tmp_test_dir" EXIT
 
+# If a second wireguard config file was given, we test the chain commands (multihop).
+# The chain goes: first given config file -> second given config file -> Internet
+if [ "$wg_config2" != '' ]
+then
+	chain_config="$tmp_test_dir/test-chain.chain"
+	printf '%s\n%s\n' "$wg_config" "$wg_config2" > "$chain_config"
+	test_chain_up
+	test_list
+	test_chain_down
+fi
+
 cd "$tmp_test_dir"
 test_generate_jail_service
 test_generate_cmd_service
 test_generate_portforward_service
+if [ "$wg_config2" != '' ]
+then
+	test_generate_chain_service
+fi
 echo "ls -lah $tmp_test_dir"
 ls -lah "$tmp_test_dir"
 

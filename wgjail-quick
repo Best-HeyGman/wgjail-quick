@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# © 2024-2025 Stephan Hegemann
+# © 2024-2026 Stephan Hegemann
 
 set -e
 
@@ -33,77 +33,213 @@ wgjail-quick portforward [ CONFIG_FILE | INTERFACE ] LISTEN_ADDRESS FORWARDED_PO
 wgjail-quick generate-jail-service [ CONFIG_FILE | INTERFACE ]
 wgjail-quick generate-cmd-service [ CONFIG_FILE | INTERFACE ] CMD_LINE
 wgjail-quick generate-portforward-service [ CONFIG_FILE | INTERFACE ] LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]
+wgjail-quick chain-up CHAIN_CONFIG_FILE
+wgjail-quick chain-down CHAIN_CONFIG_FILE
+wgjail-quick generate-chain-service CHAIN_CONFIG_FILE
+wgjail-quick list
 
 More information in the manpage via 'man wgjail-quick'
 "
 }
 
-# CONFIG_FILE is always on second place for all commands
-config_file="$2"
-namespace_name=$(basename "$config_file" | sed  's/.conf$//')
-interface_name="$namespace_name"
+# The name that is derived from a config file's basename is used as:
+# 1. the name of the network namespace (the "WireGuard jail") and
+# 2. the name of the WireGuard interface inside the network namespace.
 namespace_name_regex='^[a-zA-Z0-9_=+.-]{1,15}$'
 
-if [ "$config_file" = '' ]
-then
-	print_help
-	exit 1
-elif ! echo "$namespace_name" | grep -q -E "$namespace_name_regex"
-then
-	echo "$config_file is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
-	exit 1
-fi
-
+# Takes a config file argument (CONFIG_FILE or INTERFACE) and sets the global variables
+# config_file (the resolved absolute path), namespace_name and interface_name.
 # If it is an absolute path to a .conf file, it's fine as it is.
-# If just a .conf file was given, prepend the path to where we are right now to make it absolute
-# If just a interface name was given, without path or .conf, assume it is in /etc/wireguard/ , just like wg-quick does.
-if [ "$(echo "$config_file" | grep -E '^/')" = '' ]
-then
-	if [ "$(echo "$config_file" | grep -E '.conf$')" = '' ]
-	then
-		config_file=/etc/wireguard/"$interface_name".conf
-	else
-		config_file="$initial_pwd"/"$config_file"
-	fi
-fi
+# If just a .conf file was given, prepend the path to where we are right now to make it absolute.
+# If just an interface name was given, without path or .conf, assume it is in /etc/wireguard/ , just like wg-quick does.
+parse_config_file_argument () {
+	config_file="$1"
+	namespace_name=$(basename "$config_file" | sed  's/.conf$//')
+	interface_name="$namespace_name"
 
-
-if [ "$1" = 'up' ]
-then
-	if ! we_are_root
+	if [ "$config_file" = '' ]
 	then
+		print_help
+		exit 1
+	elif ! echo "$namespace_name" | grep -q -E "$namespace_name_regex"
+	then
+		echo "$config_file is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
 		exit 1
 	fi
-	
+
+	if [ "$(echo "$config_file" | grep -E '^/')" = '' ]
+	then
+		if [ "$(echo "$config_file" | grep -E '.conf$')" = '' ]
+		then
+			config_file=/etc/wireguard/"$interface_name".conf
+		else
+			config_file="$initial_pwd"/"$config_file"
+		fi
+	fi
+}
+
+# Resolves one hop of a chain (a line in a chain config file) to an absolute WireGuard config file path,
+# following the same rules as the [ CONFIG_FILE | INTERFACE ] argument of the other commands.
+# Prints the resolved path.
+resolve_hop_config_file () {
+	hop_argument="$1"
+	hop_name=$(basename "$hop_argument" | sed 's/.conf$//')
+
+	if [ "$(echo "$hop_argument" | grep -E '^/')" = '' ]
+	then
+		if [ "$(echo "$hop_argument" | grep -E '.conf$')" = '' ]
+		then
+			hop_argument=/etc/wireguard/"$hop_name".conf
+		else
+			hop_argument="$initial_pwd"/"$hop_argument"
+		fi
+	fi
+
+	echo "$hop_argument"
+}
+
+# Takes a chain config file argument and sets the global variables chain_config_file (the resolved
+# absolute path) and chain_name (the basename without the .chain extension, used for the name of
+# a generated systemd service file).
+parse_chain_config_file_argument () {
+	chain_config_file="$1"
+	chain_name=$(basename "$chain_config_file" | sed 's/.chain$//')
+	chain_name_regex='^[a-zA-Z0-9_=+.-]{1,15}$'
+
+	if [ "$chain_config_file" = '' ]
+	then
+		print_help
+		exit 1
+	fi
+
+	if ! echo "$chain_name" | grep -q -E "$chain_name_regex"
+	then
+		echo "$chain_config_file is not a valid chain name. Please make sure it looks like this regex: $chain_name_regex" >&2
+		exit 1
+	fi
+
+	# If it is an absolute path, it's fine as it is, otherwise we make it absolute relative to
+	# the working directory, because a chain, once started as a systemd service, must always
+	# find its config file at the same place.
+	if [ "$(echo "$chain_config_file" | grep -E '^/')" = '' ]
+	then
+		chain_config_file="$initial_pwd"/"$chain_config_file"
+	fi
+
+	if [ ! -f "$chain_config_file" ]
+	then
+		echo "Error: \"$chain_config_file\" does not exist or is not a regular file." >&2
+		exit 1
+	fi
+}
+
+# Reads the hops from the chain config file (one hop per line, empty lines and lines starting
+# with # are ignored) and validates them. Sets the global variable hop_list, in which every hop
+# is one entry, in the order in which it appears in the chain config file: the first line is the
+# entry point (closest to your PC) and the last line is the exit point (the namespace your
+# programs run in).
+read_chain_hops () {
+	hop_list=''
+	while IFS= read -r chain_line || [ -n "$chain_line" ]
+	do
+		# Remove comments and surrounding whitespace
+		chain_line=$(printf '%s' "$chain_line" | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+		if [ "$chain_line" != '' ]
+		then
+			hop_list="$hop_list $chain_line"
+		fi
+	done < "$chain_config_file"
+
+	if [ "$hop_list" = '' ]
+	then
+		echo "Error: \"$chain_config_file\" contains no hops. Every line in a chain config file has to be a path to a WireGuard config file (or the name of a WireGuard interface in /etc/wireguard)." >&2
+		exit 1
+	fi
+
+	# Every hop needs a valid and unique name
+	hop_name_list=''
+	for hop_argument in $hop_list
+	do
+		hop_name=$(basename "$hop_argument" | sed 's/.conf$//')
+		if ! echo "$hop_name" | grep -q -E "$namespace_name_regex"
+		then
+			echo "$hop_argument is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
+			exit 1
+		fi
+		for seen_jail in $hop_name_list
+		do
+			if [ "$seen_jail" = "$hop_name" ]
+			then
+				echo "Error: \"$hop_name\" appears twice in \"$chain_config_file\". Every hop in a chain needs a unique name." >&2
+				exit 1
+			fi
+		done
+		hop_name_list="$hop_name_list $hop_name"
+	done
+}
+
+# Creates one hop of a jail: a new network namespace with a WireGuard interface defined in the
+# given config file inside it. Sets the global variable namespace_name to the name of the
+# created network namespace.
+# The second parameter is the name of the network namespace in which the WireGuard interface
+# shall be created (the "base" namespace). If it is empty, the interface is created in the
+# default network namespace of the operating system, like with the up command.
+#
+# The magic: a WireGuard interface that is created inside the base namespace and then moved into
+# the new namespace keeps its encrypted connection running through the base namespace. This is a
+# conscious design decision by the inventor of WireGuard and is described here:
+# https://www.wireguard.com/netns/
+# That is why we create the interface for every further hop inside the namespace of the hop
+# before it, so that its connection is routed through the whole chain, hop by hop.
+jail_up_one_hop () {
+	hop_config_file="$1"
+	base_namespace="$2"
+
+	namespace_name=$(basename "$hop_config_file" | sed 's/.conf$//')
+	interface_name="$namespace_name"
+
 	# We parse the config file
-	local_ip_list="$(cat "$config_file" | tr -d ' ' | tr -d '\t' | awk -F '=' '$1 == "Address" {print $2}' | tr ',' '\n')"
+	local_ip_list="$(cat "$hop_config_file" | tr -d ' ' | tr -d '\t' | awk -F '=' '$1 == "Address" {print $2}' | tr ',' '\n')"
 	if [ "$local_ip_list" = '' ]
 	then
 		echo 'Error, no ip Adress for the wireguard interface found in .conf file. Please add an "Address=" line to the configuration.' >&2
 		exit 1
 	fi
-	dns_server_list="$(cat "$config_file" | tr -d ' ' | tr -d '\t' | awk -F '=' '$1 == "DNS" {print $2}' | tr ',' '\n')"
+	dns_server_list="$(cat "$hop_config_file" | tr -d ' ' | tr -d '\t' | awk -F '=' '$1 == "DNS" {print $2}' | tr ',' '\n')"
 	if [ "$dns_server_list" = '' ]
 	then
 		echo 'Error, no DNS Server found in .conf file. If you know that you don`t need one, you can ignore this message. Otherwise, please add a Server via a "DNS=" line to the configuration.' >&2
 	fi
-	
+
 	# We create the network namespace
 	ip netns add "$namespace_name"
-	
+
 	# Add a loopback interface
 	ip -n "$namespace_name" link set lo up
-	
+
 	# add the wireguard interface
-	ip link add "$interface_name" type wireguard
-	
+	if [ "$base_namespace" = '' ]
+	then
+		# We are the entry point of the chain, so the connection runs through the default network namespace
+		ip link add "$interface_name" type wireguard
+	else
+		# We create the interface inside the base namespace, so that the connection
+		# of this hop runs through the hop before it
+		ip -n "$base_namespace" link add "$interface_name" type wireguard
+	fi
+
 	# move the interface to the network namespace
-	ip link set "$interface_name" netns "$namespace_name"
-	
+	if [ "$base_namespace" = '' ]
+	then
+		ip link set "$interface_name" netns "$namespace_name"
+	else
+		ip -n "$base_namespace" link set "$interface_name" netns "$namespace_name"
+	fi
+
 	# The set umask is valid only inside the brackets
 	(
 		umask 077
-		wg-quick strip "$config_file" > /tmp/"$namespace_name".conf
+		wg-quick strip "$hop_config_file" > /tmp/"$namespace_name".conf
 		ip netns exec "$namespace_name" wg setconf "$interface_name" /tmp/"$namespace_name".conf
 		rm -f /tmp/"$namespace_name".conf
 	)
@@ -113,52 +249,119 @@ then
 	do
 		ip -n "$namespace_name" address add "$ip" dev "$namespace_name"
 	done
-	
+
 	ip -n "$namespace_name" link set "$interface_name" up
 
 	# set the default route in the new namespace
 	ip -n "$namespace_name" route add default dev "$interface_name"
-	
+
 	# create network namespace resolv.conf
+	# (rm -rf, in case a resolv.conf was left behind by a run that crashed halfway)
+	rm -rf /etc/netns/"$namespace_name"
 	mkdir -p /etc/netns/"$namespace_name"
 	for dns_server in $dns_server_list
 	do
 		echo "nameserver $dns_server" >> /etc/netns/"$namespace_name"/resolv.conf
 	done
-	
-elif [ "$1" = 'down' ]
-then
+}
+
+# The namespaces that were already created by the currently running chain-up command,
+# so that they can be cleaned up if something goes wrong halfway.
+chain_created_namespaces=''
+
+chain_up_cleanup () {
+	for jail in $chain_created_namespaces
+	do
+		# delete the network namespace
+		ip netns del "$jail" 2> /dev/null || true
+		# remove network namespace resolv.conf
+		rm -rf /etc/netns/"$jail"
+	done
+}
+
+chain_up () {
+	# We read the hops from the chain config file
+	read_chain_hops
+
+	# If anything goes wrong halfway, we clean up the namespaces we already created,
+	# so that no half-built chain is left behind.
+	trap chain_up_cleanup EXIT
+
+	previous_jail=''
+	for hop_argument in $hop_list
+	do
+		jail_up_one_hop "$(resolve_hop_config_file "$hop_argument")" "$previous_jail"
+		chain_created_namespaces="$chain_created_namespaces $namespace_name"
+		previous_jail="$namespace_name"
+	done
+
+	trap - EXIT
+}
+
+chain_down () {
+	# We read the hops from the chain config file
+	read_chain_hops
+
+	# We tear the chain down in reverse order, from the exit point to the entry point,
+	# because the connection of every hop runs through the namespace of the hop before it.
+	reverse_hop_name_list=''
+	for jail in $hop_name_list
+	do
+		reverse_hop_name_list="$jail $reverse_hop_name_list"
+	done
+
+	for jail in $reverse_hop_name_list
+	do
+		# delete the network namespace
+		ip netns del "$jail"
+
+		# remove network namespace resolv.conf
+		rm -rf /etc/netns/"$jail"
+	done
+}
+
+cmd_up () {
 	if ! we_are_root
 	then
 		exit 1
 	fi
-	
+
+	# We create the jail in the default network namespace
+	jail_up_one_hop "$config_file" ''
+}
+
+cmd_down () {
+	if ! we_are_root
+	then
+		exit 1
+	fi
+
 	# delete the network namespace
 	ip netns del "$namespace_name"
 
 	# remove network namespace resolv.conf
 	rm -rf /etc/netns/"$namespace_name"
+}
 
-elif [ "$1" = 'exec' ]
-then
+cmd_exec () {
 	username="$3"
 	cmdline=$(echo "$@" | cut -d ' ' -f 4-)
-	
+
 	if ! we_are_root
 	then
 		exit 1
 	fi
-	
+
 	# Not every gui program will work this way. Firefox does not. I worked some time on getting all gui programs to work, but that escalated rather quickly, so I decided to just leave that rabbit hole alone for now. Maybe some other time. If you want to get most gui applications working somewhat, then add "dbus-run-session" before $cmdline. The Program will, however, not be able to output Audio. Also maybe other quirks.
 	# We use Bubblewrap to map the resolv.conf file to where the program expects it to be.
 	ip netns exec "$namespace_name" sudo -u "$username" bwrap --bind / / --bind /etc/netns/"$namespace_name"/resolv.conf /etc/resolv.conf --dev-bind /dev /dev $cmdline
-	
-elif [ "$1" = 'portforward' ]
-then
+}
+
+cmd_portforward () {
 	listen_address="$3"
 	forwarded_port="$4"
 	dest_port="$5"
-	
+
 	if [ "$listen_address" = '' ]
 	then
 		echo 'Error: No adress to listen on was given'
@@ -168,22 +371,22 @@ then
 		echo 'Error: No port to forward was given'
 		exit 1
 	fi
-	
+
 	# Default is to use the same port
 	if [ "$dest_port" = '' ]
 	then
 		dest_port="$forwarded_port"
 	fi
-	
+
 	if ! we_are_root
 	then
 		exit 1
 	fi
-	
-	socat tcp-listen:"$forwarded_port",bind="$listen_address",fork,reuseaddr exec:"ip netns exec $namespace_name socat STDIO \"tcp-connect:localhost:$dest_port\"",nofork
 
-elif [ "$1" = 'generate-jail-service' ]
-then
+	socat tcp-listen:"$forwarded_port",bind="$listen_address",fork,reuseaddr exec:"ip netns exec $namespace_name socat STDIO \"tcp-connect:localhost:$dest_port\"",nofork
+}
+
+cmd_generate_jail_service () {
 	echo "# copy this file to /etc/systemd/system/
 # this has a hard dependency on wgjail-quick, which must be installed in /usr/bin
 
@@ -200,12 +403,12 @@ ExecStop=/usr/bin/wgjail-quick down $config_file
 
 [Install]
 WantedBy = multi-user.target" > "$initial_pwd"/wgjail-"$namespace_name".service
+}
 
-elif [ "$1" = 'generate-cmd-service' ]
-then
+cmd_generate_cmd_service () {
 	given_cmd=$(echo "$@" | cut -d ' ' -f 3-)
 	base_cmd=$(basename "$(echo "$3" | cut -f 1 -d ' ')")
-	
+
 	echo "# copy this file to /etc/systemd/system/
 [Unit]
 Description=$base_cmd service for user %I in network namespace \"$namespace_name\"
@@ -225,13 +428,13 @@ ExecStart=$given_cmd
 
 [Install]
 WantedBy=multi-user.target" > "$initial_pwd"/wgjail-"$namespace_name"-"$base_cmd"@.service
+}
 
-elif [ "$1" = 'generate-portforward-service' ]
-then
+cmd_generate_portforward_service () {
 	listen_address="$3"
 	forwarded_port="$4"
 	dest_port="$5"
-	
+
 	if [ "$listen_address" = '' ]
 	then
 		echo 'Error: No adress to listen on was given'
@@ -241,13 +444,13 @@ then
 		echo 'Error: No port to forward was given'
 		exit 1
 	fi
-	
+
 	# Default is to use the same port
 	if [ "$dest_port" = '' ]
 	then
 		dest_port="$forwarded_port"
 	fi
-	
+
 	echo "# copy this file to /etc/systemd/system/
 [Unit]
 Description=Forwards $listen_address:$forwarded_port into namespace $namespace_name
@@ -262,7 +465,110 @@ Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target" > "$initial_pwd"/wgjail-"$namespace_name"-portforward-"$listen_address"-"$forwarded_port".service
+}
 
-else
-	print_help
-fi
+cmd_chain_up () {
+	if ! we_are_root
+	then
+		exit 1
+	fi
+
+	chain_up
+}
+
+cmd_chain_down () {
+	if ! we_are_root
+	then
+		exit 1
+	fi
+
+	chain_down
+}
+
+cmd_generate_chain_service () {
+	echo "# copy this file to /etc/systemd/system/
+# this has a hard dependency on wgjail-quick, which must be installed in /usr/bin
+
+[Unit]
+Description=Create network namespace chain \"$chain_name\"
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/wgjail-quick chain-up $chain_config_file
+ExecStop=/usr/bin/wgjail-quick chain-down $chain_config_file
+
+[Install]
+WantedBy = multi-user.target" > "$initial_pwd"/wgjail-chain-"$chain_name".service
+}
+
+cmd_list () {
+	if ! we_are_root
+	then
+		exit 1
+	fi
+
+	# A wgjail network namespace always contains a WireGuard interface with the same name
+	# as the namespace itself, so we only show the namespaces where that is the case.
+	for jail in $(ip netns list | cut -d ' ' -f 1)
+	do
+		if ip netns exec "$jail" wg show "$jail" > /dev/null 2>&1
+		then
+			echo "$jail"
+		fi
+	done
+}
+
+command="$1"
+
+case "$command" in
+	up|down|exec|portforward|generate-jail-service|generate-cmd-service|generate-portforward-service)
+		parse_config_file_argument "$2"
+		case "$command" in
+			up)
+				cmd_up
+				;;
+			down)
+				cmd_down
+				;;
+			exec)
+				cmd_exec "$@"
+				;;
+			portforward)
+				cmd_portforward "$@"
+				;;
+			generate-jail-service)
+				cmd_generate_jail_service
+				;;
+			generate-cmd-service)
+				cmd_generate_cmd_service "$@"
+				;;
+			generate-portforward-service)
+				cmd_generate_portforward_service "$@"
+				;;
+		esac
+		;;
+	chain-up|chain-down|generate-chain-service)
+		parse_chain_config_file_argument "$2"
+		case "$command" in
+			chain-up)
+				cmd_chain_up
+				;;
+			chain-down)
+				cmd_chain_down
+				;;
+			generate-chain-service)
+				cmd_generate_chain_service
+				;;
+		esac
+		;;
+	list)
+		cmd_list
+		;;
+	*)
+		print_help
+		exit 1
+		;;
+esac

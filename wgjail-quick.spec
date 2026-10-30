@@ -1,5 +1,5 @@
 Name:       wgjail-quick
-Version:    1.1.1
+Version:    1.2.0
 Release:    1%{?dist}
 Summary:    A tool to create a Wireguard jail for split tunneling and killswitch
 License:    GPL-3.0-or-later
@@ -39,6 +39,8 @@ install -m 0644 man/wgjail-quick.8 %{buildroot}/%{_mandir}/man8
 %{_mandir}/man8/wgjail-quick.8*
 
 %changelog
+* Thu Oct 15 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0
+- Added chain-up, chain-down, generate-chain-service and list commands for multihop WireGuard chains
 * Wed Apr 22 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.1.1
 - Added instructions for usage with Quadlets
 - Fixed typos
