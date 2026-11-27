@@ -9,6 +9,9 @@ Source:     https://github.com/Best-HeyGman/wgjail-quick/archive/refs/tags/v%{ve
 Requires:   wireguard-tools
 Requires:   socat
 Requires:   bubblewrap
+Supplements: (wgjail-quick and bash-completion)
+Supplements: (wgjail-quick and zsh)
+Supplements: (wgjail-quick and fish)
 
 %description
 Wgjail-quick gives you the ability to create a "Wireguard jail", i.e. a network
@@ -31,15 +34,25 @@ reasons why you would want to do this:
 %install
 mkdir -p %{buildroot}/%{_bindir}
 mkdir -p %{buildroot}/%{_mandir}/man8
+mkdir -p %{buildroot}/%{_datadir}/bash-completion/completions
+mkdir -p %{buildroot}/%{_datadir}/zsh/site-functions
+mkdir -p %{buildroot}/%{_datadir}/fish/vendor_completions.d
 install -m 0755 wgjail-quick %{buildroot}/%{_bindir}
 install -m 0644 man/wgjail-quick.8 %{buildroot}/%{_mandir}/man8
+install -m 0644 completion/wgjail-quick.bash %{buildroot}/%{_datadir}/bash-completion/completions/wgjail-quick
+install -m 0644 completion/_wgjail-quick %{buildroot}/%{_datadir}/zsh/site-functions/_wgjail-quick
+install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %files
 %{_bindir}/wgjail-quick
 %{_mandir}/man8/wgjail-quick.8*
+%{_datadir}/bash-completion/completions/wgjail-quick
+%{_datadir}/zsh/site-functions/_wgjail-quick
+%{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %changelog
 * Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1
+- Added shell completion (tab completion) for bash, zsh and fish in completion/
 - Fixed exec command on systems where /etc/resolv.conf is a symlink (e.g. systemd-resolved on Fedora): bubblewrap cannot mount onto a symlink, so the jail's resolv.conf is now mapped onto the symlink's target
 - Fixed exec command losing quoting of command-line arguments and added support for numeric UIDs (sudo needs "#<uid>")
 - Fixed generate-cmd-service losing quoting of arguments in the generated ExecStart line

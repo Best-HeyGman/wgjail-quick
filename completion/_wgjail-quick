@@ -1,0 +1,93 @@
+#compdef wgjail-quick
+# zsh completion for wgjail-quick
+# SPDX-License-Identifier: GPL-3.0-or-later
+# © 2024-2026 Stephan Hegemann
+#
+# Install to /usr/share/zsh/site-functions/_wgjail-quick
+
+_wgjail_quick_commands=(
+	'up:create a network namespace with a WireGuard interface'
+	'down:remove a network namespace'
+	'exec:execute a command in a network namespace'
+	'portforward:forward a port into a network namespace'
+	'generate-jail-service:generate a systemd service that creates the jail'
+	'generate-cmd-service:generate a systemd template service that runs a command in the jail'
+	'generate-portforward-service:generate a systemd service that forwards a port into the jail'
+	'chain-up:create a chain of network namespaces (multihop)'
+	'chain-down:remove a chain of network namespaces'
+	'generate-chain-service:generate a systemd service that creates the chain'
+	'list:list the currently active wgjails'
+)
+
+# Complete a [ CONFIG_FILE | INTERFACE ] argument
+_wgjail-quick-configs() {
+	if [[ $PREFIX == */* ]]; then
+		_files -/
+		_files -g '*.conf'
+	else
+		local -a ifaces f name
+		ifaces=()
+		for f in /etc/wireguard/*.conf(N); do
+			name=${f##*/}
+			ifaces+=("${name%.conf}")
+		done
+		compadd -- $ifaces
+		_files -/
+		_files -g '*.conf'
+	fi
+}
+
+# Complete a CHAIN_CONFIG_FILE argument
+_wgjail-quick-chains() {
+	_files -/
+	_files -g '*.chain'
+}
+
+# Complete a LISTEN_ADDRESS argument
+_wgjail-quick-addresses() {
+	local -a addrs
+	addrs=(0.0.0.0 127.0.0.1 :: ::1)
+	addrs+=(${(f)"$(ip -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"})
+	compadd -- $addrs
+}
+
+_wgjail-quick() {
+	if (( CURRENT == 2 )); then
+		_describe -t commands 'wgjail-quick command' _wgjail_quick_commands
+		return
+	fi
+
+	local cmd=$words[2]
+	case $cmd in
+		up|down|generate-jail-service)
+			(( CURRENT == 3 )) && _wgjail-quick-configs
+			;;
+		exec)
+			case $CURRENT in
+				3) _wgjail-quick-configs ;;
+				4) _users ;;
+				5) _command_names -e ;;
+			esac
+			;;
+		portforward|generate-portforward-service)
+			case $CURRENT in
+				3) _wgjail-quick-configs ;;
+				4) _wgjail-quick-addresses ;;
+			esac
+			;;
+		generate-cmd-service)
+			case $CURRENT in
+				3) _wgjail-quick-configs ;;
+				4) _command_names -e ;;
+			esac
+			;;
+		chain-up|chain-down|generate-chain-service)
+			(( CURRENT == 3 )) && _wgjail-quick-chains
+			;;
+		list)
+			# takes no arguments
+			;;
+	esac
+}
+
+_wgjail-quick "$@"

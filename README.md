@@ -21,6 +21,14 @@ TLDR:
 Just copy the "`wgjail-quick`" file to `/usr/bin` and make sure it is executable.  
 To uninstall, just: `rm /usr/bin/wgjail-quick`
 
+### Shell completion (tab completion)
+Completion files for bash, zsh and fish are in the `completion/` directory. Copy them to the standard locations (distribution packages install them automatically):
+- `completion/wgjail-quick.bash` → `/usr/share/bash-completion/completions/wgjail-quick`
+- `completion/_wgjail-quick` → `/usr/share/zsh/site-functions/_wgjail-quick`
+- `completion/wgjail-quick.fish` → `/usr/share/fish/vendor_completions.d/wgjail-quick.fish`
+
+They complete the subcommands, WireGuard config files and interface names from `/etc/wireguard`, chain config files (`*.chain`), and for `exec` the username and the command to run, and for `portforward` the listen address.
+
 ## Distribution Packages
 I wrote wgjail-quick with packaging for Linux distributions in mind, so please feel free to do so for whatever distribution you would like.  
 
