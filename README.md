@@ -196,17 +196,11 @@ Now you can copy these systemd files to `/etc/systemd/system` and enable them. T
 	
 # Misc
 ## Create a manpage from this readme
-This is actually pretty neat. Now I don't have to update both. First, create a new markdown file (e.g., tmp.md) that starts with a raw man NAME block (pandoc does not generate one itself, and without it `whatis wgjail-quick` finds nothing):
+This is actually pretty neat. Now I don't have to update both. Just run:
 
-~~~~
-```{=man}
-.SH NAME
-wgjail\-quick \- create a "WireGuard jail" (a network namespace that can only use one WireGuard connection)
-```
-~~~~
+`./generate-manpage.sh`
 
-Then copy the intro paragraph (as the description), the "Dependencies," "Usage," "Commands," and "Usage Examples" parts of this readme below it. Then use pandoc:  
-`pandoc tmp.md -s -t man --metadata title=wgjail-quick --metadata section=8 -o wgjail-quick.8`
+It needs pandoc installed. The script extracts the intro (as the description) and the "Dependencies," "Usage," "Commands," and "Usage Examples" sections from this readme, adds a NAME section (pandoc does not generate one itself, and without it `whatis wgjail-quick` finds nothing), and runs pandoc with the title and section metadata to create `man/wgjail-quick.8`.
 
 SPDX-License-Identifier: CC0-1.0+  
 © 2024-2026 Stephan Hegemann

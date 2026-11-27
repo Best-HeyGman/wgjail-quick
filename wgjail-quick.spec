@@ -1,5 +1,5 @@
 Name:       wgjail-quick
-Version:    1.2.1
+Version:    1.2.2
 Release:    1%{?dist}
 Summary:    A tool to create a Wireguard jail for split tunneling and killswitch
 License:    GPL-3.0-or-later
@@ -53,6 +53,12 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 %{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %changelog
+* Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.2
+- Fixed chain-up/chain-down failing when a hop path in the chain config file contains spaces (the hop list is now newline-separated and read line by line instead of with a word-splitting for-loop)
+- The config file path in the generated jail and chain service files is now quoted, so paths with spaces work there too
+- README now documents the full dependency list (sudo, iproute), the naming rules for config and chain files, the config file requirements (Address=, DNS=, file permissions), which commands need root, the exec command's single-argument shell parsing and GUI caveats, and that the portforward listener runs on the host
+- Manpage now has a NAME section (so whatis/apropos find it) and includes the Description and Dependencies sections; it is generated from the README by the new generate-manpage.sh script
+- Spec file: added Requires: iproute and Requires: sudo
 * Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1
 - Added shell completion (tab completion) for bash, zsh and fish in completion/
 - Fixed exec command on systems where /etc/resolv.conf is a symlink (e.g. systemd-resolved on Fedora): bubblewrap cannot mount onto a symlink, so the jail's resolv.conf is now mapped onto the symlink's target
