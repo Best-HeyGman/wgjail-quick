@@ -14,6 +14,8 @@ TLDR:
 - You need wireguard-tools.  
 - If you want to forward a port into the namespace, you also need socat.
 - If you want to use the exec command, you also need bubblewrap (bwrap), which is necessary to map the resolv.conf file with the IP of your WireGuard VPN's DNS server to the correct location where programs expect it (/etc/resolv.conf). Bubblewrap is not needed for a cmd-service, as systemd itself can map the resolv.conf file to the correct location. Why this added complexity? Well, I doubt you would want a DNS leak. This is why. I got your back.   
+- If you want to use the exec command, you also need sudo (it is used to run the command as USERNAME inside the jail).  
+- iproute (the ip command) is needed for all jail commands, but it is part of basically every Linux system.  
 - Everything else should already be on your system.
 
 # Installing
@@ -58,9 +60,15 @@ The portion of the config file's basename before the .conf is the name that will
 1. the network namespace (the "WireGuard jail") and
 2. the WireGuard interface inside the network namespace.
 
+This name must match the regex `^[a-zA-Z0-9_=+.-]{1,15}$` (at most 15 characters, like a Linux interface name), otherwise an error is shown. The same regex applies to the basename of a chain config file before the .chain, because it is used as the name of the generated chain service file.
+
+The WireGuard config file must contain an `Address =` line with the IP address(es) of the WireGuard interface inside the jail; otherwise an error is shown. If it contains a `DNS =` line, those DNS servers are written to the jail's /etc/resolv.conf, so that programs in the jail resolve names through the VPN. Without a DNS line, a warning is shown and the jail gets an empty resolv.conf.
+
+Keep the config file readable only by root (`chmod 600 /etc/wireguard/mywg.conf`), it contains your private key.
+
 CMD_LINE is a command with command-line arguments that you want to execute in the namespace.
 
-CHAIN_CONFIG_FILE is a path to a chain config file, e.g., mychain.chain. Every line in a chain config file is the path to a WireGuard config file (or the name of a WireGuard interface in /etc/wireguard) of one hop of the chain. The first line is the entry point (the hop closest to your PC), the last line is the exit point (the namespace your programs run in). Empty lines and lines starting with # are ignored. For example:
+CHAIN_CONFIG_FILE is a path to a chain config file, e.g., mychain.chain. Every line in a chain config file is the path to a WireGuard config file (or the name of a WireGuard interface in /etc/wireguard) of one hop of the chain; the path may contain spaces. The first line is the entry point (the hop closest to your PC), the last line is the exit point (the namespace your programs run in). Empty lines and comments (#) are ignored. For example:
 
 ```
 /home/root/hop1.conf
@@ -70,6 +78,8 @@ hop2
 means: PC -> hop1 -> hop2 -> Internet. Every hop adds another layer of WireGuard encryption, similar to how the TOR network works. The exit point (here: hop2) is the namespace your programs run in, like with any other jail. Every hop needs a unique name.
 
 # Commands
+All commands except the generate-* commands need root permissions, so use sudo for them. The generate-* commands only write a service file to the current directory and work without root.
+
 ## up
 Creates a new network namespace with a WireGuard interface defined in the given config file.
 
@@ -80,9 +90,15 @@ Removes the given network namespace.
 Executes a command in the given network namespace.  
 USERNAME is the username or UID of the user that shall execute the given command.
 
+If CMD_LINE is given as one single argument, it is parsed by the shell, so quoting inside it works, e.g. `sudo wgjail-quick exec p2p myuser "echo 'Hello, World!'"`. Otherwise the arguments are used exactly as they were given.
+
+Not every GUI program will work inside the jail: there is no connection to D-Bus and no audio, and some programs (e.g. Firefox) won't start at all. If you want most GUI applications to work somewhat, prefix the command with `dbus-run-session`.
+
 ## portforward
 Forwards a port into the network namespace. You have to specify which address to listen on and which port to forward. Use 0.0.0.0 to listen everywhere.  
 Optionally, you can also define a destination port inside the network namespace that is different from the port on which the host system listens. If not given, the same port is used.
+
+The connection is forwarded to localhost:DESTINATION_PORT inside the namespace. The listener itself runs on the host, so with 0.0.0.0 the forwarded port is reachable from your whole network; use 127.0.0.1 if only programs on your PC shall reach it.
 
 ## generate-jail-service
 Generates a systemd service that creates a network namespace, like with the up command. Result will be saved to the current directory (`./wgjail-NAMESPACE.service`).  
@@ -180,8 +196,17 @@ Now you can copy these systemd files to `/etc/systemd/system` and enable them. T
 	
 # Misc
 ## Create a manpage from this readme
-This is actually pretty neat. Now I don't have to update both. First, copy the "Usage," "Commands," and "Usage Examples" parts to a new markdown file (e.g., tmp.md). Then use pandoc:  
-`pandoc tmp.md -s -o wgjail-quick.8 -t man`
+This is actually pretty neat. Now I don't have to update both. First, create a new markdown file (e.g., tmp.md) that starts with a raw man NAME block (pandoc does not generate one itself, and without it `whatis wgjail-quick` finds nothing):
+
+~~~~
+```{=man}
+.SH NAME
+wgjail\-quick \- create a "WireGuard jail" (a network namespace that can only use one WireGuard connection)
+```
+~~~~
+
+Then copy the intro paragraph (as the description), the "Dependencies," "Usage," "Commands," and "Usage Examples" parts of this readme below it. Then use pandoc:  
+`pandoc tmp.md -s -t man --metadata title=wgjail-quick --metadata section=8 -o wgjail-quick.8`
 
 SPDX-License-Identifier: CC0-1.0+  
 © 2024-2026 Stephan Hegemann

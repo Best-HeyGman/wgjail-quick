@@ -9,6 +9,8 @@ Source:     https://github.com/Best-HeyGman/wgjail-quick/archive/refs/tags/v%{ve
 Requires:   wireguard-tools
 Requires:   socat
 Requires:   bubblewrap
+Requires:   iproute
+Requires:   sudo
 Supplements: (wgjail-quick and bash-completion)
 Supplements: (wgjail-quick and zsh)
 Supplements: (wgjail-quick and fish)
