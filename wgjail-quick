@@ -135,9 +135,9 @@ parse_chain_config_file_argument () {
 
 # Reads the hops from the chain config file (one hop per line, empty lines and lines starting
 # with # are ignored) and validates them. Sets the global variable hop_list, in which every hop
-# is one entry, in the order in which it appears in the chain config file: the first line is the
-# entry point (closest to your PC) and the last line is the exit point (the namespace your
-# programs run in).
+# is one entry, separated by a newline (so that hop paths may contain spaces), in the order in
+# which it appears in the chain config file: the first line is the entry point (closest to your
+# PC) and the last line is the exit point (the namespace your programs run in).
 read_chain_hops () {
 	hop_list=''
 	while IFS= read -r chain_line || [ -n "$chain_line" ]
@@ -146,7 +146,15 @@ read_chain_hops () {
 		chain_line=$(printf '%s' "$chain_line" | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
 		if [ "$chain_line" != '' ]
 		then
-			hop_list="$hop_list $chain_line"
+			# Newline-separated list: a for-loop over $hop_list would word-split on
+			# whitespace and break hop paths that contain spaces.
+			if [ "$hop_list" = '' ]
+			then
+				hop_list="$chain_line"
+			else
+				hop_list="$hop_list
+$chain_line"
+			fi
 		fi
 	done < "$chain_config_file"
 
@@ -158,7 +166,10 @@ read_chain_hops () {
 
 	# Every hop needs a valid and unique name
 	hop_name_list=''
-	for hop_argument in $hop_list
+	# Iterate with read instead of a for-loop, because hop_list is newline-separated and
+	# hop paths may contain spaces. The here-document redirection (instead of a pipe)
+	# keeps the loop in this shell, so hop_name_list is still set when the loop ends.
+	while IFS= read -r hop_argument
 	do
 		hop_name=$(basename "$hop_argument" | sed 's/.conf$//')
 		if ! echo "$hop_name" | grep -q -E "$namespace_name_regex"
@@ -175,7 +186,9 @@ read_chain_hops () {
 			fi
 		done
 		hop_name_list="$hop_name_list $hop_name"
-	done
+	done <<WGJAIL_QUICK_HOP_LIST_END
+$hop_list
+WGJAIL_QUICK_HOP_LIST_END
 }
 
 # Creates one hop of a jail: a new network namespace with a WireGuard interface defined in the
@@ -291,12 +304,18 @@ chain_up () {
 	trap chain_up_cleanup EXIT
 
 	previous_jail=''
-	for hop_argument in $hop_list
+	# Iterate with read instead of a for-loop, because hop_list is newline-separated and
+	# hop paths may contain spaces. The here-document redirection (instead of a pipe)
+	# keeps the loop in this shell, so the variables it sets survive and the EXIT trap
+	# can still clean up if a hop fails.
+	while IFS= read -r hop_argument
 	do
 		jail_up_one_hop "$(resolve_hop_config_file "$hop_argument")" "$previous_jail"
 		chain_created_namespaces="$chain_created_namespaces $namespace_name"
 		previous_jail="$namespace_name"
-	done
+	done <<WGJAIL_QUICK_HOP_LIST_END
+$hop_list
+WGJAIL_QUICK_HOP_LIST_END
 
 	trap - EXIT
 }
@@ -450,8 +469,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/wgjail-quick up $config_file
-ExecStop=/usr/bin/wgjail-quick down $config_file
+ExecStart=/usr/bin/wgjail-quick up \"$config_file\"
+ExecStop=/usr/bin/wgjail-quick down \"$config_file\"
 
 [Install]
 WantedBy = multi-user.target" > "$initial_pwd"/wgjail-"$namespace_name".service
@@ -583,8 +602,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/wgjail-quick chain-up $chain_config_file
-ExecStop=/usr/bin/wgjail-quick chain-down $chain_config_file
+ExecStart=/usr/bin/wgjail-quick chain-up \"$chain_config_file\"
+ExecStop=/usr/bin/wgjail-quick chain-down \"$chain_config_file\"
 
 [Install]
 WantedBy = multi-user.target" > "$initial_pwd"/wgjail-chain-"$chain_name".service
