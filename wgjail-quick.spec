@@ -1,5 +1,5 @@
 Name:       wgjail-quick
-Version:    1.2.0
+Version:    1.2.1
 Release:    1%{?dist}
 Summary:    A tool to create a Wireguard jail for split tunneling and killswitch
 License:    GPL-3.0-or-later
@@ -39,6 +39,13 @@ install -m 0644 man/wgjail-quick.8 %{buildroot}/%{_mandir}/man8
 %{_mandir}/man8/wgjail-quick.8*
 
 %changelog
+* Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1
+- Fixed exec command on systems where /etc/resolv.conf is a symlink (e.g. systemd-resolved on Fedora): bubblewrap cannot mount onto a symlink, so the jail's resolv.conf is now mapped onto the symlink's target
+- Fixed exec command losing quoting of command-line arguments and added support for numeric UIDs (sudo needs "#<uid>")
+- Fixed generate-cmd-service losing quoting of arguments in the generated ExecStart line
+- Fixed chain-down aborting when one hop's namespace is already gone; it now cleans up the remaining hops
+- The namespace resolv.conf is now always created (empty if the config has no DNS= line)
+- Clearer error messages
 * Thu Oct 15 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0
 - Added chain-up, chain-down, generate-chain-service and list commands for multihop WireGuard chains
 * Wed Apr 22 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.1.1
