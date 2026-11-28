@@ -80,23 +80,23 @@ All commands except `list` accept a CHAIN_CONFIG_FILE in addition to CONFIG_FILE
 All commands except the generate-* commands need root permissions, so use sudo for them. The generate-* commands only write a service file to the current directory and work without root.
 
 ## up
-Creates a new network namespace with a WireGuard interface defined in the given config file. If a CHAIN_CONFIG_FILE is given (detected by its ".chain" ending), the network namespaces for the whole chain of WireGuard jails are created instead, one hop per line of the chain config file. The entry point (first line) is created like with the up command on a single config; every further hop is created inside the network namespace of the hop before it, so that the connections are routed through the whole chain, hop by hop. If something goes wrong halfway, the namespaces that were already created are cleaned up automatically, so that no half-built chain is left behind.  
-Building these chains is a somewhat new addition that I integratied because I was asked if it was possible (and it is), however, at the moment, I don't use this feature personally, so it is slightly less well tested.
+Creates a new network namespace with a WireGuard interface defined in the given config file.  
+If a CHAIN_CONFIG_FILE is given (detected by its ".chain" ending), the network namespaces for the whole chain of WireGuard jails are created instead, one hop per line of the chain config file. The entry point (first line) is created like with the up command on a single config; every further hop is created inside the network namespace of the hop before it, so that the connections are routed through the whole chain, hop by hop. If something goes wrong halfway, the namespaces that were already created are cleaned up automatically, so that no half-built chain is left behind.  
 
 ## down
-Removes the given network namespace. If a CHAIN_CONFIG_FILE is given, the network namespaces of the whole chain are removed, in reverse order, from the exit point to the entry point.
+Removes the given network namespace.  
+If a CHAIN_CONFIG_FILE is given, the network namespaces of the whole chain are removed, in reverse order, from the exit point to the entry point.
 
 ## exec
-Executes a command in the given network namespace. The namespace is given either as CONFIG_FILE / INTERFACE (the jail of that config) or as CHAIN_CONFIG_FILE (then the exit point of the chain, i.e. the last hop, is used).  
-USERNAME is the username or UID of the user that shall execute the given command.
+Executes a command in the given network namespace. The namespace is given either as CONFIG_FILE / INTERFACE or as CHAIN_CONFIG_FILE.  
+USERNAME is the username or UID of the user that shall execute the given command.  
+CMD_LINE is the command you want to run, for example something like `curl ifconfig.me`
 
-If CMD_LINE is given as one single argument, it is parsed by the shell, so quoting inside it works, e.g. `sudo wgjail-quick exec p2p myuser "echo 'Hello, World!'"`. Otherwise the arguments are used exactly as they were given.
-
-*Note: Not every GUI program will work inside the jail: there is no connection to D-Bus and no audio. Qbittorrent wil run just fine, but Firefox for example requires D-Bus (last time I checked). If you want most GUI applications like Firefox to work somewhat, prefix the command with `dbus-run-session`, Like this: `sudo wgjail-quick exec p2p myuser dbus-run-session firefox`  
-But again, you won't have audio. So, running gui applications needs more work. It's on the TODO list. So, always keep in mind that this is more of a hack and I don't consider running gui applications as "stable" or anything like that yet.*
+*Note: Not every GUI program will work inside the jail: there is no connection to D-Bus and no audio. Qbittorrent wil run just fine, but Firefox for example requires D-Bus (last time I checked). If you want most GUI applications like Firefox to work somewhat, prefix the command with `dbus-run-session`, Like this: `sudo wgjail-quick exec myjail myuser dbus-run-session firefox`  
+But again, you won't have audio. So, running gui applications needs more work. It's on the TODO list.*
 
 ## portforward
-Forwards a port into the network namespace. The namespace is given either as CONFIG_FILE / INTERFACE (the jail of that config) or as CHAIN_CONFIG_FILE (then the port is forwarded into the exit point of the chain, i.e. the last hop). You have to specify which address to listen on and which port to forward. Use 0.0.0.0 to listen everywhere.  
+Forwards a port into the network namespace. The namespace is given either as CONFIG_FILE / INTERFACE or as CHAIN_CONFIG_FILE. You have to specify which address to listen on (on your host) and which port to forward (from your host). Use 0.0.0.0 to listen everywhere.  
 Optionally, you can also define a destination port inside the network namespace that is different from the port on which the host system listens. If not given, the same port is used.
 
 The connection is forwarded to localhost:DESTINATION_PORT inside the namespace. The listener itself runs on the host, so with 0.0.0.0 the forwarded port is reachable from your whole network; use 127.0.0.1 if only programs on your PC shall reach it.
@@ -111,7 +111,7 @@ When you start this service, make sure you append the username that shall run th
 CMD will be substituted by the name of the command. The parameters will not be inserted into the filename. If you want to create multiple services for the same command, you have to rename them manually.  
 The network namespace this service references must also be started via a systemd service (e.g., with a service generated by the "generate-jail-service" command), so systemd can make sure the jail already exists before it tries to execute this command inside the jail. This cmd service will bind to the jail service and will automatically be stopped if the jail service is stopped.
 
-If a CHAIN_CONFIG_FILE is given, the command runs inside the exit point of the chain (the last hop) instead, and the generated service (`./wgjail-chain-CHAIN-CMD@.service`) binds to the chain service (`wgjail-chain-CHAIN.service`), so the chain must be started via a systemd service (e.g., generated by "generate-jail-service" with the chain config file) and this cmd service will automatically be stopped if the chain service is stopped.  
+If a CHAIN_CONFIG_FILE is given, the generated service (`./wgjail-chain-CHAIN-CMD@.service`) binds to the chain service (`wgjail-chain-CHAIN.service`), so the chain must be started via a systemd service (e.g., generated by "generate-jail-service" with the chain config file) and this cmd service will automatically be stopped if the chain service is stopped.  
 
 ## generate-portforward-service
 Generates a systemd template service that forwards a port into the network namespace (the WireGuard jail).  
@@ -119,9 +119,7 @@ Result will be saved to the current directory ('`wgjail-NAMESPACE-portforward-LI
 Optionally, you can also define a destination port inside the network namespace that is different from the port on which the host system listens. If not given, the same port is used.  
 The network namespace this service references must also be started via a systemd service (e.g., with a service generated by the "generate-jail-service" command), so systemd can make sure the jail already exists before it tries to execute this command inside the jail. This cmd service will bind to the jail service and will automatically be stopped if the jail service is stopped.
 
-If a CHAIN_CONFIG_FILE is given, the port is forwarded into the exit point of the chain (the last hop) instead, and the generated service (`./wgjail-chain-CHAIN-portforward-LISTEN_ADDRESS-FORWARDED_PORT.service`) binds to the chain service (`wgjail-chain-CHAIN.service`).  
-
-Note: If you want to generate a cmd-service or portforward-service for a hop of the chain that is not the exit point, generate it with the config file of that hop (generate-cmd-service / generate-portforward-service with the hop's CONFIG_FILE) and then adjust the After, Requires and BindsTo lines in the generated file so that they point to the chain service (wgjail-chain-CHAIN.service) instead of the jail service (wgjail-NAMESPACE.service).
+If a CHAIN_CONFIG_FILE is given, the generated service (`./wgjail-chain-CHAIN-portforward-LISTEN_ADDRESS-FORWARDED_PORT.service`) binds to the chain service (`wgjail-chain-CHAIN.service`).  
 
 ## list
 Lists the currently active wgjails.
@@ -159,9 +157,11 @@ If you write a Quadlet, then adding this option is enough:
 This also uses the correct resolv.conf automatically.
 
 ## Multihop (a chain of WireGuard jails)
-If you want your traffic to go through two (or more) WireGuard tunnels in a row, PC -> hop1 -> hop2 -> Internet, you can do it this way. First, you create a chain config file, e.g., mychain.chain, where every line is one hop (first line = entry point, last line = exit point):
-`/home/root/hop1.conf`  
-`hop2`  
+If you want your traffic to go through two (or more) WireGuard tunnels in a row, PC -> hop1 -> hop2 -> Internet, you can do it this way. First, you create a chain config file, e.g., mychain.chain, where every line is one hop (first line = entry point, last line = exit point):  
+```  
+/home/root/hop1.conf  
+hop2  
+```  
 
 Then:
 `sudo wgjail-quick up ./mychain.chain`  
@@ -177,7 +177,7 @@ For a permanent setup via systemd services, just use the chain config file with 
 `wgjail-quick generate-cmd-service /path/to/mychain.chain /usr/bin/qbittorrent-nox -d --webui-port=6969`  
 `wgjail-quick generate-portforward-service /path/to/mychain.chain 0.0.0.0 6969`
 
-hop2 (the exit point, i.e., the last line of the chain config file) is the namespace your programs run in, like with any other jail. You can see the names of all currently active jails with `sudo wgjail-quick list`. If you want to see the chain in action, you can open the hops with tcpdump (in two terminal windows):
+hop2 (the exit point, i.e., the last line of the chain config file) is the namespace your programs run in, like with any other jail. You can see the names of all currently active jails with `sudo wgjail-quick list`. If you want to see the chain in action, you can open the hops with tcpdump (in two terminal windows):  
 `sudo wgjail-quick exec hop1 root tcpdump -nn`  
 `sudo wgjail-quick exec hop2 root tcpdump -nn`  
 

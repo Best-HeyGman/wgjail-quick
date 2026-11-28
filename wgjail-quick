@@ -14,6 +14,16 @@ initial_pwd=$(pwd)
 # By setting the locale to posix, we have a well defined environment and don't have to worry about these kinds of stuff.
 export LC_ALL=POSIX
 
+# The name that is derived from a config file's basename is used as:
+# 1. the name of the network namespace (the "WireGuard jail") and
+# 2. the name of the WireGuard interface inside the network namespace.
+namespace_name_regex='^[a-zA-Z0-9_=+.-]{1,15}$'
+
+# The namespaces that were already created by the currently running up command with a
+# chain config file, so that they can be cleaned up if something goes wrong halfway.
+chain_created_namespaces=''
+
+
 we_are_root () {
 	if [ "$(id -u)" -eq 0 ]
 	then
@@ -35,18 +45,22 @@ wgjail-quick generate-cmd-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE 
 wgjail-quick generate-portforward-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]
 wgjail-quick list
 
-A CHAIN_CONFIG_FILE is detected by its .chain file ending. up/down then operate on the
-whole chain; exec/portforward and generate-cmd-service/generate-portforward-service work
-with the exit point of the chain (its last hop).
+A CHAIN_CONFIG_FILE is detected by its .chain file ending.
 
 More information in the manpage via 'man wgjail-quick'
 "
 }
 
-# The name that is derived from a config file's basename is used as:
-# 1. the name of the network namespace (the "WireGuard jail") and
-# 2. the name of the WireGuard interface inside the network namespace.
-namespace_name_regex='^[a-zA-Z0-9_=+.-]{1,15}$'
+# Deletes the given namespace
+del_namespace () {
+	namespace_to_del="$1"
+
+	# delete the network namespace (it may already be gone, e.g. if it was
+	# removed manually, and a teardown should still clean up the rest)
+	ip netns del "$namespace_to_del" 2> /dev/null || true
+	# remove network namespace resolv.conf
+	rm -rf /etc/netns/"$namespace_to_del"
+}
 
 # Takes a config file argument (CONFIG_FILE or INTERFACE) and sets the global variables
 # config_file (the resolved absolute path), namespace_name and interface_name.
@@ -105,17 +119,10 @@ resolve_hop_config_file () {
 parse_chain_config_file_argument () {
 	chain_config_file="$1"
 	chain_name=$(basename "$chain_config_file" | sed 's/.chain$//')
-	chain_name_regex='^[a-zA-Z0-9_=+.-]{1,15}$'
 
 	if [ "$chain_config_file" = '' ]
 	then
 		print_help
-		exit 1
-	fi
-
-	if ! echo "$chain_name" | grep -q -E "$chain_name_regex"
-	then
-		echo "$chain_config_file is not a valid chain name. Please make sure it looks like this regex: $chain_name_regex" >&2
 		exit 1
 	fi
 
@@ -296,17 +303,10 @@ jail_up_one_hop () {
 	done
 }
 
-# The namespaces that were already created by the currently running up command with a
-# chain config file, so that they can be cleaned up if something goes wrong halfway.
-chain_created_namespaces=''
-
 chain_up_cleanup () {
 	for jail in $chain_created_namespaces
 	do
-		# delete the network namespace
-		ip netns del "$jail" 2> /dev/null || true
-		# remove network namespace resolv.conf
-		rm -rf /etc/netns/"$jail"
+		del_namespace "$jail"
 	done
 }
 
@@ -349,12 +349,7 @@ chain_down () {
 
 	for jail in $reverse_hop_name_list
 	do
-		# delete the network namespace (it may already be gone, e.g. if it was
-		# removed manually, and a teardown should still clean up the rest)
-		ip netns del "$jail" 2> /dev/null || true
-
-		# remove network namespace resolv.conf
-		rm -rf /etc/netns/"$jail"
+		del_namespace "$jail"
 	done
 }
 
@@ -391,27 +386,25 @@ cmd_down () {
 		# A chain config file was given: remove the network namespaces of the whole chain
 		chain_down
 	else
-		# delete the network namespace
-		ip netns del "$namespace_name"
-
-		# remove network namespace resolv.conf
-		rm -rf /etc/netns/"$namespace_name"
+		del_namespace "$namespace_name"
 	fi
 }
 
 cmd_exec () {
-	if [ $# -lt 3 ]
+	if [ $# -lt 1 ]
 	then
 		echo 'Error: No username was given' >&2
 		exit 1
 	fi
-	username="$3"
-	if [ $# -lt 4 ]
+	username="$1"
+
+	shift
+
+	if [ $# -lt 1 ]
 	then
 		echo 'Error: No command was given' >&2
 		exit 1
 	fi
-	shift 3
 
 	# If the whole command line was given as a single argument, let the shell parse it
 	# (so that quoting inside it works, e.g. wgjail-quick exec ... root "echo 'Hello, World!'").
@@ -452,9 +445,14 @@ cmd_exec () {
 }
 
 cmd_portforward () {
-	listen_address="$3"
-	forwarded_port="$4"
-	dest_port="$5"
+	listen_address="$1"
+	forwarded_port="$2"
+	dest_port="$3"
+
+	if ! we_are_root
+	then
+		exit 1
+	fi
 
 	if [ "$listen_address" = '' ]
 	then
@@ -470,11 +468,6 @@ cmd_portforward () {
 	if [ "$dest_port" = '' ]
 	then
 		dest_port="$forwarded_port"
-	fi
-
-	if ! we_are_root
-	then
-		exit 1
 	fi
 
 	socat tcp-listen:"$forwarded_port",bind="$listen_address",fork,reuseaddr exec:"ip netns exec $namespace_name socat STDIO \"tcp-connect:localhost:$dest_port\"",nofork
@@ -589,7 +582,6 @@ WantedBy=multi-user.target" > "$initial_pwd"/"$file_name_prefix"-"$base_cmd"@.se
 }
 
 cmd_generate_cmd_service () {
-	shift 2
 	if [ "$is_chain" = 1 ]
 	then
 		# For a chain, the command runs in the namespace of the exit point (the last hop,
@@ -610,11 +602,9 @@ cmd_generate_cmd_service () {
 generate_portforward_service_file () {
 	bind_service_name="$1"
 	file_name_prefix="$2"
-	shift 2
-
-	listen_address="$1"
-	forwarded_port="$2"
-	dest_port="$3"
+	listen_address="$3"
+	forwarded_port="$4"
+	dest_port="$5"
 
 	if [ "$listen_address" = '' ]
 	then
@@ -649,7 +639,6 @@ WantedBy=multi-user.target" > "$initial_pwd"/"$file_name_prefix"-portforward-"$l
 }
 
 cmd_generate_portforward_service () {
-	shift 2
 	if [ "$is_chain" = 1 ]
 	then
 		# For a chain, the port is forwarded into the namespace of the exit point (the
@@ -678,7 +667,10 @@ cmd_list () {
 	done
 }
 
+
+### Main ###
 command="$1"
+shift
 
 case "$command" in
 	up|down|exec|portforward|generate-jail-service|generate-cmd-service|generate-portforward-service)
@@ -687,7 +679,8 @@ case "$command" in
 		# For a chain, up/down operate on the whole chain, while exec/portforward and the
 		# generate-cmd/portforward-service commands work with the exit point of the chain
 		# (its last hop), which parse_target_argument sets as namespace_name.
-		parse_target_argument "$2"
+		parse_target_argument "$1"
+		shift
 		case "$command" in
 			up)
 				cmd_up
