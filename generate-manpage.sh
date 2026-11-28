@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# © 2024-2026 Stephan Hegemann
+# © 2026 Stephan Hegemann
 #
 # Generates man/wgjail-quick.8 from README.md. Needs pandoc.
 # Run it from anywhere, e.g.: ./generate-manpage.sh

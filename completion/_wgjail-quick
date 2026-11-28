@@ -1,7 +1,7 @@
 #compdef wgjail-quick
 # zsh completion for wgjail-quick
 # SPDX-License-Identifier: GPL-3.0-or-later
-# © 2024-2026 Stephan Hegemann
+# © 2026 Stephan Hegemann
 #
 # Install to /usr/share/zsh/site-functions/_wgjail-quick
 

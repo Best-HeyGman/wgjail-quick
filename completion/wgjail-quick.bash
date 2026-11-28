@@ -1,6 +1,6 @@
 # bash completion for wgjail-quick
 # SPDX-License-Identifier: GPL-3.0-or-later
-# © 2024-2026 Stephan Hegemann
+# © 2026 Stephan Hegemann
 #
 # Install to /usr/share/bash-completion/completions/wgjail-quick
 # (bash-completion loads every file in that directory automatically for the

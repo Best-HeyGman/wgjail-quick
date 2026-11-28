@@ -60,10 +60,6 @@ to run the command as USERNAME inside the jail).
 .PD
 \- iproute (the ip command) is needed for all jail commands, but it is
 part of basically every Linux system.
-.PD 0
-.P
-.PD
-\- Everything else should already be on your system.
 .SH Usage
 \f[CR]wgjail\-quick [ up | down ] [ CONFIG_FILE | INTERFACE ]\f[R]
 .PD 0
@@ -117,23 +113,7 @@ the WireGuard interface inside the network namespace.
 .PP
 This name must match the regex
 \f[CR]\(ha[a\-zA\-Z0\-9_=+.\-]{1,15}$\f[R] (at most 15 characters, like
-a Linux interface name), otherwise an error is shown.
-The same regex applies to the basename of a chain config file before the
-\&.chain, because it is used as the name of the generated chain service
-file.
-.PP
-The WireGuard config file must contain an \f[CR]Address =\f[R] line with
-the IP address(es) of the WireGuard interface inside the jail; otherwise
-an error is shown.
-If it contains a \f[CR]DNS =\f[R] line, those DNS servers are written to
-the jail\(cqs /etc/resolv.conf, so that programs in the jail resolve
-names through the VPN.
-Without a DNS line, a warning is shown and the jail gets an empty
-resolv.conf.
-.PP
-Keep the config file readable only by root
-(\f[CR]chmod 600 /etc/wireguard/mywg.conf\f[R]), it contains your
-private key.
+a Linux interface name).
 .PP
 CMD_LINE is a command with command\-line arguments that you want to
 execute in the namespace.
@@ -150,12 +130,13 @@ For example:
 .EX
 /home/root/hop1.conf
 hop2
+hop3
 .EE
 .PP
-means: PC \-> hop1 \-> hop2 \-> Internet.
+means: PC \-> hop1 \-> hop2 \-> hop3 \-> Internet.
 Every hop adds another layer of WireGuard encryption, similar to how the
 TOR network works.
-The exit point (here: hop2) is the namespace your programs run in, like
+The exit point (here: hop3) is the namespace your programs run in, like
 with any other jail.
 Every hop needs a unique name.
 .SH Commands
@@ -181,11 +162,22 @@ so quoting inside it works,
 e.g.\ \f[CR]sudo wgjail\-quick exec p2p myuser \(dqecho \(aqHello, World!\(aq\(dq\f[R].
 Otherwise the arguments are used exactly as they were given.
 .PP
-Not every GUI program will work inside the jail: there is no connection
-to D\-Bus and no audio, and some programs (e.g.\ Firefox) won\(cqt start
-at all.
-If you want most GUI applications to work somewhat, prefix the command
-with \f[CR]dbus\-run\-session\f[R].
+\f[I]Note: Not every GUI program will work inside the jail: there is no
+connection to D\-Bus and no audio.
+Qbittorrent wil run just fine, but Firefox for example requires D\-Bus
+(last time I checked).
+If you want most GUI applications like Firefox to work somewhat, prefix
+the command with \f[CI]dbus\-run\-session\f[I], Like this:
+\f[CI]sudo wgjail\-quick exec p2p myuser dbus\-run\-session firefox\f[I]
+.PD 0
+.P
+.PD
+But again, you won\(cqt have audio.
+So, running gui applications needs more work.
+It\(cqs on the TODO list.
+So, always keep in mind that this is more of a hack and I don\(cqt
+consider running gui applications as \(lqstable\(rq or anything like
+that yet.\f[R]
 .SS portforward
 Forwards a port into the network namespace.
 You have to specify which address to listen on and which port to
@@ -281,6 +273,13 @@ hop.
 If something goes wrong halfway, the namespaces that were already
 created are cleaned up automatically, so that no half\-built chain is
 left behind.
+.PD 0
+.P
+.PD
+Building these chains is a somewhat new addition that I integratied
+because I was asked if it was possible (and it is), however, at the
+moment, I don\(cqt use this feature personally, so it is slightly less
+well tested.
 .SS chain\-down
 Removes the network namespaces of the whole chain, in reverse order,
 from the exit point to the entry point.
@@ -333,6 +332,43 @@ When you\(cqre done, close the qbittorrent window, then:
 .PD
 Done.
 Very easy.
+.SS Permanently via systemd services
+If you now, for example, have set up a dedicated server to seed your
+Hannah Montana Linux ISO image, you can, with wgjail\-quick, create
+systemd files that automatically, on boot: 1.
+create the WireGuard jail, then 2.
+start qbittorrent\-nox (nox means webUI, so you can connect to your
+server via a web browser and use qbittorrent that way), then 3.
+forward a port into the WireGuard jail so you can access the web
+interface of qbittorrent:
+.PP
+\f[CR]wgjail\-quick generate\-jail\-service /path/to/<wireguard_config>.conf\f[R]
+.PD 0
+.P
+.PD
+\f[CR]wgjail\-quick generate\-cmd\-service /path/to/<wireguard_config>.conf /usr/bin/qbittorrent\-nox \-d \-\-webui\-port=6969\f[R]
+.PD 0
+.P
+.PD
+\f[CR]wgjail\-quick generate\-portforward\-service /path/to/<wireguard_config>.conf 0.0.0.0 6969\f[R]
+.PP
+Now you can copy these systemd files to \f[CR]/etc/systemd/system\f[R]
+and enable them.
+The filenames are different depending on how you named your WireGuard
+conf file (just like wg\-quick sets the name of the interface it creates
+according to the filename of the .conf file).
+If, for example, your WireGuard config file was named
+\(lqmy\-wg.conf\(rq and the username with which you want to start the
+qbittorrent server is \(lqmyuser\(rq, then you can copy and start the
+services, for example, like this:
+.PD 0
+.P
+.PD
+\f[CR]sudo cp wgjail\-my\-wg.service wgjail\-my\-wg\-qbittorrent\-nox\(at.service wgjail\-my\-wg\-portforward\-0.0.0.0\-6969.service /etc/systemd/system\f[R]
+.PD 0
+.P
+.PD
+\f[CR]sudo systemctl enable \-\-now wgjail\-my\-wg.service wgjail\-my\-wg\-qbittorrent\-nox\(atmyuser.service wgjail\-my\-wg\-portforward\-0.0.0.0\-6969.service\f[R]
 .SS Starting a podman container in the namespace
 If you want to start a container inside the network namespace, you can
 do it (with podman) like this:
@@ -391,40 +427,3 @@ and then start a download in the exit point, e.g.:
 \f[CR]sudo wgjail\-quick exec hop2 root curl google.com\f[R]
 .PP
 and you should see the traffic flow from one hop to the next.
-.SS Permanently via systemd services
-If you now, for example, have set up a dedicated server to seed your
-Hannah Montana Linux ISO image, you can, with wgjail\-quick, create
-systemd files that automatically, on boot: 1.
-create the WireGuard jail, then 2.
-start qbittorrent\-nox (nox means webUI, so you can connect to your
-server via a web browser and use qbittorrent that way), then 3.
-forward a port into the WireGuard jail so you can access the web
-interface of qbittorrent:
-.PP
-\f[CR]wgjail\-quick generate\-jail\-service /path/to/<wireguard_config>.conf\f[R]
-.PD 0
-.P
-.PD
-\f[CR]wgjail\-quick generate\-cmd\-service /path/to/<wireguard_config>.conf /usr/bin/qbittorrent\-nox \-d \-\-webui\-port=6969\f[R]
-.PD 0
-.P
-.PD
-\f[CR]wgjail\-quick generate\-portforward\-service /path/to/<wireguard_config>.conf 0.0.0.0 6969\f[R]
-.PP
-Now you can copy these systemd files to \f[CR]/etc/systemd/system\f[R]
-and enable them.
-The filenames are different depending on how you named your WireGuard
-conf file (just like wg\-quick sets the name of the interface it creates
-according to the filename of the .conf file).
-If, for example, your WireGuard config file was named
-\(lqmy\-wg.conf\(rq and the username with which you want to start the
-qbittorrent server is \(lqmyuser\(rq, then you can copy and start the
-services, for example, like this:
-.PD 0
-.P
-.PD
-\f[CR]sudo cp wgjail\-my\-wg.service wgjail\-my\-wg\-qbittorrent\-nox\(at.service wgjail\-my\-wg\-portforward\-0.0.0.0\-6969.service /etc/systemd/system\f[R]
-.PD 0
-.P
-.PD
-\f[CR]sudo systemctl enable \-\-now wgjail\-my\-wg.service wgjail\-my\-wg\-qbittorrent\-nox\(atmyuser.service wgjail\-my\-wg\-portforward\-0.0.0.0\-6969.service\f[R]

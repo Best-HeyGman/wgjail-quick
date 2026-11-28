@@ -139,25 +139,7 @@ parse_chain_config_file_argument () {
 # which it appears in the chain config file: the first line is the entry point (closest to your
 # PC) and the last line is the exit point (the namespace your programs run in).
 read_chain_hops () {
-	hop_list=''
-	while IFS= read -r chain_line || [ -n "$chain_line" ]
-	do
-		# Remove comments and surrounding whitespace
-		chain_line=$(printf '%s' "$chain_line" | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-		if [ "$chain_line" != '' ]
-		then
-			# Newline-separated list: a for-loop over $hop_list would word-split on
-			# whitespace and break hop paths that contain spaces.
-			if [ "$hop_list" = '' ]
-			then
-				hop_list="$chain_line"
-			else
-				hop_list="$hop_list
-$chain_line"
-			fi
-		fi
-	done < "$chain_config_file"
-
+	hop_list=$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$chain_config_file")
 	if [ "$hop_list" = '' ]
 	then
 		echo "Error: \"$chain_config_file\" contains no hops. Every line in a chain config file has to be a path to a WireGuard config file (or the name of a WireGuard interface in /etc/wireguard)." >&2
@@ -221,7 +203,7 @@ jail_up_one_hop () {
 	dns_server_list="$(cat "$hop_config_file" | tr -d ' ' | tr -d '\t' | awk -F '=' '$1 == "DNS" {print $2}' | tr ',' '\n')"
 	if [ "$dns_server_list" = '' ]
 	then
-		echo 'Error, no DNS Server found in .conf file. If you know that you don`t need one, you can ignore this message. Otherwise, please add a Server via a "DNS=" line to the configuration.' >&2
+		echo 'No DNS Server found in .conf file. If you know that you don`t need one, you can ignore this message. Otherwise, please add a Server via a "DNS=" line to the configuration.' >&2
 	fi
 
 	# We create the network namespace
@@ -274,7 +256,7 @@ jail_up_one_hop () {
 	# always be mapped into the namespace by the exec command.
 	rm -rf /etc/netns/"$namespace_name"
 	mkdir -p /etc/netns/"$namespace_name"
-	: > /etc/netns/"$namespace_name"/resolv.conf
+	touch /etc/netns/"$namespace_name"/resolv.conf
 	for dns_server in $dns_server_list
 	do
 		echo "nameserver $dns_server" >> /etc/netns/"$namespace_name"/resolv.conf
@@ -406,6 +388,7 @@ cmd_exec () {
 	esac
 
 	# Not every gui program will work this way. Firefox does not. I worked some time on getting all gui programs to work, but that escalated rather quickly, so I decided to just leave that rabbit hole alone for now. Maybe some other time. If you want to get most gui applications working somewhat, then add "dbus-run-session" before the command. The program will, however, not be able to output Audio. Also maybe other quirks.
+	
 	# We use Bubblewrap to map the resolv.conf file to where the program expects it to be.
 	# /etc/resolv.conf can be a symlink (e.g. to systemd-resolved's stub-resolv.conf on Fedora),
 	# and bwrap cannot mount onto a symlink, so in that case we map onto the symlink's target instead.
@@ -420,12 +403,7 @@ cmd_exec () {
 		fi
 	fi
 
-	if [ -f "$resolv_conf_source" ]
-	then
-		ip netns exec "$namespace_name" sudo -u "$username" bwrap --bind / / --bind "$resolv_conf_source" "$resolv_conf_dest" --dev-bind /dev /dev "$@"
-	else
-		ip netns exec "$namespace_name" sudo -u "$username" bwrap --bind / / --dev-bind /dev /dev "$@"
-	fi
+	ip netns exec "$namespace_name" sudo -u "$username" bwrap --bind / / --bind "$resolv_conf_source" "$resolv_conf_dest" --dev-bind /dev /dev "$@"
 }
 
 cmd_portforward () {
