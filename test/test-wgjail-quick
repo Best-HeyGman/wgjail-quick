@@ -199,6 +199,67 @@ test_generate_chain_service() {
 	fi
 }
 
+# Function to test the exec command with a chain config file (must use the exit point of the chain)
+test_exec_chain() {
+	echo "Testing the exec command with a chain config file..."
+	if [ "$(id -u)" -eq 0 ]
+	then
+		if wgjail-quick exec "$chain_config" "$username" "$cmd"
+		then
+			echo "The exec command with a chain config file was successful."
+			exec_chain_success=true
+		else
+			echo "The exec command with a chain config file failed."
+			exec_chain_success=false
+		fi
+	fi
+}
+
+# Function to test the portforward command with a chain config file (must forward into the exit point of the chain)
+test_portforward_chain() {
+	echo "Testing the portforward command with a chain config file..."
+	if [ "$(id -u)" -eq 0 ]
+	then
+		timeout --preserve-status 10s wgjail-quick portforward "$chain_config" "$listen_address" "$port"
+		return_code=$?
+		# Return code 143 means, that SIGTERM was sent from the timeout command, which is ok, it does not mean portforward has failed.
+		if [ $return_code -eq 0 ] || [ $return_code -eq 143 ]
+		then
+			echo "The portforward command with a chain config file was successful."
+			portforward_chain_success=true
+		else
+			echo "The portforward command with a chain config file failed."
+			portforward_chain_success=false
+		fi
+	fi
+}
+
+# Function to test the generate-chain-cmd-service command
+test_generate_chain_cmd_service() {
+	echo "Testing the generate-chain-cmd-service command..."
+	if wgjail-quick generate-chain-cmd-service "$chain_config" "$cmd"
+	then
+		echo "The generate-chain-cmd-service command was successful."
+		generate_chain_cmd_service_success=true
+	else
+		echo "The generate-chain-cmd-service command failed."
+		generate_chain_cmd_service_success=false
+	fi
+}
+
+# Function to test the generate-chain-portforward-service command
+test_generate_chain_portforward_service() {
+	echo "Testing the generate-chain-portforward-service command..."
+	if wgjail-quick generate-chain-portforward-service "$chain_config" "$listen_address" "$port"
+	then
+		echo "The generate-chain-portforward-service command was successful."
+		generate_chain_portforward_service_success=true
+	else
+		echo "The generate-chain-portforward-service command failed."
+		generate_chain_portforward_service_success=false
+	fi
+}
+
 # Function to print the summary of the tests
 print_summary() {
 	echo
@@ -212,8 +273,12 @@ print_summary() {
 	print_result "Generate portforward service command" "$generate_portforward_service_success"
 	print_result "Chain-up command" "$chain_up_success"
 	print_result "List command" "$list_success"
+	print_result "Exec command with chain config file" "$exec_chain_success"
+	print_result "Portforward command with chain config file" "$portforward_chain_success"
 	print_result "Chain-down command" "$chain_down_success"
 	print_result "Generate chain service command" "$generate_chain_service_success"
+	print_result "Generate chain cmd service command" "$generate_chain_cmd_service_success"
+	print_result "Generate chain portforward service command" "$generate_chain_portforward_service_success"
 }
 
 print_help() {
@@ -262,8 +327,12 @@ generate_cmd_service_success=skipped
 generate_portforward_service_success=skipped
 chain_up_success=skipped
 list_success=skipped
+exec_chain_success=skipped
+portforward_chain_success=skipped
 chain_down_success=skipped
 generate_chain_service_success=skipped
+generate_chain_cmd_service_success=skipped
+generate_chain_portforward_service_success=skipped
 
 # Check if we are root.
 if [ "$(id -u)" -ne 0 ]
@@ -291,6 +360,11 @@ then
 	printf '%s\n%s\n' "$wg_config" "$wg_config2" > "$chain_config"
 	test_chain_up
 	test_list
+	if [ "$chain_up_success" = "true" ]
+	then
+		test_exec_chain
+		test_portforward_chain
+	fi
 	test_chain_down
 fi
 
@@ -301,6 +375,8 @@ test_generate_portforward_service
 if [ "$wg_config2" != '' ]
 then
 	test_generate_chain_service
+	test_generate_chain_cmd_service
+	test_generate_chain_portforward_service
 fi
 echo "ls -lah $tmp_test_dir"
 ls -lah "$tmp_test_dir"

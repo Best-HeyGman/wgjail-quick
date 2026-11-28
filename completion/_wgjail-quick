@@ -16,6 +16,8 @@ _wgjail_quick_commands=(
 	'chain-up:create a chain of network namespaces (multihop)'
 	'chain-down:remove a chain of network namespaces'
 	'generate-chain-service:generate a systemd service that creates the chain'
+	'generate-chain-cmd-service:generate a systemd template service that runs a command in the chain exit point'
+	'generate-chain-portforward-service:generate a systemd service that forwards a port into the chain exit point'
 	'list:list the currently active wgjails'
 )
 
@@ -43,6 +45,27 @@ _wgjail-quick-chains() {
 	_files -g '*.chain'
 }
 
+# Complete a [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] argument (for exec and
+# portforward): interface names from /etc/wireguard, directories, *.conf and *.chain files
+_wgjail-quick-configs-or-chains() {
+	if [[ $PREFIX == */* ]]; then
+		_files -/
+		_files -g '*.conf'
+		_files -g '*.chain'
+	else
+		local -a ifaces f name
+		ifaces=()
+		for f in /etc/wireguard/*.conf(N); do
+			name=${f##*/}
+			ifaces+=("${name%.conf}")
+		done
+		compadd -- $ifaces
+		_files -/
+		_files -g '*.conf'
+		_files -g '*.chain'
+	fi
+}
+
 # Complete a LISTEN_ADDRESS argument
 _wgjail-quick-addresses() {
 	local -a addrs
@@ -64,12 +87,18 @@ _wgjail-quick() {
 			;;
 		exec)
 			case $CURRENT in
-				3) _wgjail-quick-configs ;;
+				3) _wgjail-quick-configs-or-chains ;;
 				4) _users ;;
 				5) _command_names -e ;;
 			esac
 			;;
-		portforward|generate-portforward-service)
+		portforward)
+			case $CURRENT in
+				3) _wgjail-quick-configs-or-chains ;;
+				4) _wgjail-quick-addresses ;;
+			esac
+			;;
+		generate-portforward-service)
 			case $CURRENT in
 				3) _wgjail-quick-configs ;;
 				4) _wgjail-quick-addresses ;;
@@ -79,6 +108,18 @@ _wgjail-quick() {
 			case $CURRENT in
 				3) _wgjail-quick-configs ;;
 				4) _command_names -e ;;
+			esac
+			;;
+		generate-chain-cmd-service)
+			case $CURRENT in
+				3) _wgjail-quick-chains ;;
+				4) _command_names -e ;;
+			esac
+			;;
+		generate-chain-portforward-service)
+			case $CURRENT in
+				3) _wgjail-quick-chains ;;
+				4) _wgjail-quick-addresses ;;
 			esac
 			;;
 		chain-up|chain-down|generate-chain-service)
