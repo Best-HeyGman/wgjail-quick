@@ -61,7 +61,7 @@ to run the command as USERNAME inside the jail).
 \- iproute (the ip command) is needed for all jail commands, but it is
 part of basically every Linux system.
 .SH Usage
-\f[CR]wgjail\-quick [ up | down ] [ CONFIG_FILE | INTERFACE ]\f[R]
+\f[CR]wgjail\-quick [ up | down ] [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ]\f[R]
 .PD 0
 .P
 .PD
@@ -73,35 +73,15 @@ part of basically every Linux system.
 .PD 0
 .P
 .PD
-\f[CR]wgjail\-quick generate\-jail\-service [ CONFIG_FILE | INTERFACE ]\f[R]
+\f[CR]wgjail\-quick generate\-jail\-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ]\f[R]
 .PD 0
 .P
 .PD
-\f[CR]wgjail\-quick generate\-cmd\-service [ CONFIG_FILE | INTERFACE ] CMD_LINE\f[R]
+\f[CR]wgjail\-quick generate\-cmd\-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] CMD_LINE\f[R]
 .PD 0
 .P
 .PD
-\f[CR]wgjail\-quick generate\-portforward\-service [ CONFIG_FILE | INTERFACE ] LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]\f[R]
-.PD 0
-.P
-.PD
-\f[CR]wgjail\-quick chain\-up CHAIN_CONFIG_FILE\f[R]
-.PD 0
-.P
-.PD
-\f[CR]wgjail\-quick chain\-down CHAIN_CONFIG_FILE\f[R]
-.PD 0
-.P
-.PD
-\f[CR]wgjail\-quick generate\-chain\-service CHAIN_CONFIG_FILE\f[R]
-.PD 0
-.P
-.PD
-\f[CR]wgjail\-quick generate\-chain\-cmd\-service CHAIN_CONFIG_FILE CMD_LINE\f[R]
-.PD 0
-.P
-.PD
-\f[CR]wgjail\-quick generate\-chain\-portforward\-service CHAIN_CONFIG_FILE LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]\f[R]
+\f[CR]wgjail\-quick generate\-portforward\-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]\f[R]
 .PD 0
 .P
 .PD
@@ -149,10 +129,18 @@ The exit point (here: hop3) is the namespace your programs run in, like
 with any other jail.
 Every hop needs a unique name.
 .PP
-The exec and portforward commands accept a CHAIN_CONFIG_FILE in addition
-to CONFIG_FILE and INTERFACE; in that case they work with the exit point
-of the chain (the last line of the chain config file), i.e.\ the
-namespace your programs run in.
+All commands except \f[CR]list\f[R] accept a CHAIN_CONFIG_FILE in
+addition to CONFIG_FILE and INTERFACE; it is detected by its
+\(lq.chain\(rq file ending.
+What a command does with a chain config file: \- \f[CR]up\f[R] /
+\f[CR]down\f[R] operate on the whole chain (create/remove all hops), \-
+\f[CR]exec\f[R] and \f[CR]portforward\f[R] work with the exit point of
+the chain (the last line of the chain config file), i.e.\ the namespace
+your programs run in, \- \f[CR]generate\-jail\-service\f[R] generates a
+service for the whole chain (\f[CR]wgjail\-chain\-CHAIN.service\f[R]),
+\- \f[CR]generate\-cmd\-service\f[R] and
+\f[CR]generate\-portforward\-service\f[R] generate services for the exit
+point of the chain, bound to the chain service.
 .SH Commands
 All commands except the generate\-* commands need root permissions, so
 use sudo for them.
@@ -161,8 +149,28 @@ directory and work without root.
 .SS up
 Creates a new network namespace with a WireGuard interface defined in
 the given config file.
+If a CHAIN_CONFIG_FILE is given (detected by its \(lq.chain\(rq ending),
+the network namespaces for the whole chain of WireGuard jails are
+created instead, one hop per line of the chain config file.
+The entry point (first line) is created like with the up command on a
+single config; every further hop is created inside the network namespace
+of the hop before it, so that the connections are routed through the
+whole chain, hop by hop.
+If something goes wrong halfway, the namespaces that were already
+created are cleaned up automatically, so that no half\-built chain is
+left behind.
+.PD 0
+.P
+.PD
+Building these chains is a somewhat new addition that I integratied
+because I was asked if it was possible (and it is), however, at the
+moment, I don\(cqt use this feature personally, so it is slightly less
+well tested.
 .SS down
 Removes the given network namespace.
+If a CHAIN_CONFIG_FILE is given, the network namespaces of the whole
+chain are removed, in reverse order, from the exit point to the entry
+point.
 .SS exec
 Executes a command in the given network namespace.
 The namespace is given either as CONFIG_FILE / INTERFACE (the jail of
@@ -221,6 +229,9 @@ Generates a systemd service that creates a network namespace, like with
 the up command.
 Result will be saved to the current directory
 (\f[CR]./wgjail\-NAMESPACE.service\f[R]).
+If a CHAIN_CONFIG_FILE is given, a service that creates the whole chain
+is generated instead (\f[CR]./wgjail\-chain\-CHAIN.service\f[R], calling
+\f[CR]up\f[R]/\f[CR]down\f[R] with the chain config file).
 .PD 0
 .P
 .PD
@@ -230,6 +241,7 @@ Make sure you generate the service either with the absolute path to
 where the config file will be permanently, or, if you plan to put the
 config file into `/etc/wireguard/CONFIG_FILE.conf', it is enough to give
 the filename before the `.conf' without any path.
+The same applies to a chain config file: give its absolute path.
 .SS generate\-cmd\-service
 Generates a systemd template service that starts the given command
 inside the given network namespace, like the exec keyword.
@@ -258,6 +270,14 @@ jail already exists before it tries to execute this command inside the
 jail.
 This cmd service will bind to the jail service and will automatically be
 stopped if the jail service is stopped.
+.PP
+If a CHAIN_CONFIG_FILE is given, the command runs inside the exit point
+of the chain (the last hop) instead, and the generated service
+(\f[CR]./wgjail\-chain\-CHAIN\-CMD\(at.service\f[R]) binds to the chain
+service (\f[CR]wgjail\-chain\-CHAIN.service\f[R]), so the chain must be
+started via a systemd service (e.g., generated by
+\(lqgenerate\-jail\-service\(rq with the chain config file) and this cmd
+service will automatically be stopped if the chain service is stopped.
 .SS generate\-portforward\-service
 Generates a systemd template service that forwards a port into the
 network namespace (the WireGuard jail).
@@ -283,91 +303,19 @@ jail already exists before it tries to execute this command inside the
 jail.
 This cmd service will bind to the jail service and will automatically be
 stopped if the jail service is stopped.
-.SS chain\-up
-Creates the network namespaces for a whole chain of WireGuard jails, one
-hop per line of the given chain config file.
-The entry point (first line) is created like with the up command; every
-further hop is created inside the network namespace of the hop before
-it, so that the connections are routed through the whole chain, hop by
-hop.
-If something goes wrong halfway, the namespaces that were already
-created are cleaned up automatically, so that no half\-built chain is
-left behind.
-.PD 0
-.P
-.PD
-Building these chains is a somewhat new addition that I integratied
-because I was asked if it was possible (and it is), however, at the
-moment, I don\(cqt use this feature personally, so it is slightly less
-well tested.
-.SS chain\-down
-Removes the network namespaces of the whole chain, in reverse order,
-from the exit point to the entry point.
-.SS generate\-chain\-service
-Generates a systemd service that creates a chain of network namespaces,
-like with the chain\-up command.
-Result will be saved to the current directory
-(\f[CR]./wgjail\-chain\-CHAIN.service\f[R]).
-.PD 0
-.P
-.PD
-Like with the \(lqgenerate\-jail\-service\(rq command, make sure you
-give the absolute path to where the chain config file will be
-permanently.
-.SS generate\-chain\-cmd\-service
-Generates a systemd template service that starts the given command
-inside the exit point of the given chain (the last hop of the chain
-config file), like the exec command with a CHAIN_CONFIG_FILE does.
-.PD 0
-.P
-.PD
-When you start this service, make sure you append the username that
-shall run the command after the `\(at' symbol,
-e.g.\ `\f[CR]systemctl start wgjail\-chain\-CHAIN\-CMD\(atmyuser.service\f[R]'.
-Result will be saved to the current directory
-(\f[CR]./wgjail\-chain\-CHAIN\-CMD\(at.service\f[R]).
-.PD 0
-.P
-.PD
-CMD is substituted by the name of the command, like with
-generate\-cmd\-service.
-.PD 0
-.P
-.PD
-This service binds to the chain service (wgjail\-chain\-CHAIN.service),
-so the chain must be started via a systemd service (e.g., generated by
-the \(lqgenerate\-chain\-service\(rq command), and this cmd service will
-automatically be stopped if the chain service is stopped.
-.SS generate\-chain\-portforward\-service
-Generates a systemd service that forwards a port into the exit point of
-the given chain (the last hop of the chain config file), like the
-portforward command with a CHAIN_CONFIG_FILE does.
-.PD 0
-.P
-.PD
-Result will be saved to the current directory
-(`\f[CR]wgjail\-chain\-CHAIN\-portforward\-LISTEN_ADDRESS\-FORWARDED_PORT.service\f[R]').
-.PD 0
-.P
-.PD
-Optionally, you can also define a destination port inside the network
-namespace that is different from the port on which the host system
-listens.
-If not given, the same port is used.
-.PD 0
-.P
-.PD
-Like with generate\-chain\-cmd\-service, this service binds to the chain
-service (wgjail\-chain\-CHAIN.service), which must therefore be started
-via a systemd service.
+.PP
+If a CHAIN_CONFIG_FILE is given, the port is forwarded into the exit
+point of the chain (the last hop) instead, and the generated service
+(\f[CR]./wgjail\-chain\-CHAIN\-portforward\-LISTEN_ADDRESS\-FORWARDED_PORT.service\f[R])
+binds to the chain service (\f[CR]wgjail\-chain\-CHAIN.service\f[R]).
 .PP
 Note: If you want to generate a cmd\-service or portforward\-service for
 a hop of the chain that is not the exit point, generate it with the
 config file of that hop (generate\-cmd\-service /
-generate\-portforward\-service) and then adjust the After, Requires and
-BindsTo lines in the generated file so that they point to the chain
-service (wgjail\-chain\-CHAIN.service) instead of the jail service
-(wgjail\-NAMESPACE.service).
+generate\-portforward\-service with the hop\(cqs CONFIG_FILE) and then
+adjust the After, Requires and BindsTo lines in the generated file so
+that they point to the chain service (wgjail\-chain\-CHAIN.service)
+instead of the jail service (wgjail\-NAMESPACE.service).
 .SS list
 Lists the currently active wgjails.
 .SH Usage Examples
@@ -468,32 +416,34 @@ line is one hop (first line = entry point, last line = exit point):
 .PD
 \f[CR]hop2\f[R]
 .PP
-Then: \f[CR]sudo wgjail\-quick chain\-up ./mychain.chain\f[R]
+Then: \f[CR]sudo wgjail\-quick up ./mychain.chain\f[R]
 .PD 0
 .P
 .PD
-\f[CR]sudo wgjail\-quick exec hop2 <your_username> qbittorrent\f[R]
-.PP
-You can also give the chain config file directly to exec and
-portforward; they detect the \(lq.chain\(rq ending and then work with
-the exit point of the chain (here: hop2):
 \f[CR]sudo wgjail\-quick exec ./mychain.chain <your_username> qbittorrent\f[R]
 .PP
-When you are done:
-\f[CR]sudo wgjail\-quick chain\-down ./mychain.chain\f[R]
+All commands detect the \(lq.chain\(rq ending of the chain config file
+themselves: \f[CR]up\f[R]/\f[CR]down\f[R] operate on the whole chain,
+while \f[CR]exec\f[R] and \f[CR]portforward\f[R] work with the exit
+point of the chain (here: hop2, the last line).
+You can of course also use the hop\(cqs name directly,
+e.g.\ \f[CR]sudo wgjail\-quick exec hop2 <your_username> qbittorrent\f[R].
 .PP
-For a permanent setup via systemd services, generate a service for the
+When you are done: \f[CR]sudo wgjail\-quick down ./mychain.chain\f[R]
+.PP
+For a permanent setup via systemd services, just use the chain config
+file with the normal generate commands; they generate a service for the
 chain itself plus a cmd\-service and a portforward\-service for the exit
 point, all bound to the chain service:
-\f[CR]wgjail\-quick generate\-chain\-service /path/to/mychain.chain\f[R]
+\f[CR]wgjail\-quick generate\-jail\-service /path/to/mychain.chain\f[R]
 .PD 0
 .P
 .PD
-\f[CR]wgjail\-quick generate\-chain\-cmd\-service /path/to/mychain.chain /usr/bin/qbittorrent\-nox \-d \-\-webui\-port=6969\f[R]
+\f[CR]wgjail\-quick generate\-cmd\-service /path/to/mychain.chain /usr/bin/qbittorrent\-nox \-d \-\-webui\-port=6969\f[R]
 .PD 0
 .P
 .PD
-\f[CR]wgjail\-quick generate\-chain\-portforward\-service /path/to/mychain.chain 0.0.0.0 6969\f[R]
+\f[CR]wgjail\-quick generate\-portforward\-service /path/to/mychain.chain 0.0.0.0 6969\f[R]
 .PP
 hop2 (the exit point, i.e., the last line of the chain config file) is
 the namespace your programs run in, like with any other jail.

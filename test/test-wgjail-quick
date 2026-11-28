@@ -6,7 +6,7 @@
 # It assumes that wgjail-quick is installed and that you have a valid wireguard config file
 
 # Usage: ./test-wgjail-quick </path/to/your/wireguard_config.conf> [</path/to/second_wireguard_config.conf>]
-# If you give a second wireguard config file, the chain commands (multihop) are tested too.
+# If you give a second wireguard config file, the chain functionality (multihop, via a .chain file) is tested too.
 
 # Function to print the result of a test
 print_result() {
@@ -135,17 +135,17 @@ test_generate_portforward_service() {
 	fi
 }
 
-# Function to test the chain-up command
+# Function to test up with a chain config file (creates the whole chain)
 test_chain_up() {
-	echo "Testing the chain-up command..."
+	echo "Testing the up command with a chain config file..."
 	if [ "$(id -u)" -eq 0 ]
 	then
-		if wgjail-quick chain-up "$chain_config"
+		if wgjail-quick up "$chain_config"
 		then
-			echo "The chain-up command was successful."
+			echo "The up command with a chain config file was successful."
 			chain_up_success=true
 		else
-			echo "The chain-up command failed."
+			echo "The up command with a chain config file failed."
 			chain_up_success=false
 		fi
 	fi
@@ -170,31 +170,31 @@ test_list() {
 	fi
 }
 
-# Function to test the chain-down command
+# Function to test down with a chain config file (removes the whole chain)
 test_chain_down() {
-	echo "Testing the chain-down command..."
+	echo "Testing the down command with a chain config file..."
 	if [ "$(id -u)" -eq 0 ]
 	then
-		if wgjail-quick chain-down "$chain_config"
+		if wgjail-quick down "$chain_config"
 		then
-			echo "The chain-down command was successful."
+			echo "The down command with a chain config file was successful."
 			chain_down_success=true
 		else
-			echo "The chain-down command failed."
+			echo "The down command with a chain config file failed."
 			chain_down_success=false
 		fi
 	fi
 }
 
-# Function to test the generate-chain-service command
+# Function to test generate-jail-service with a chain config file (generates the chain service)
 test_generate_chain_service() {
-	echo "Testing the generate-chain-service command..."
-	if wgjail-quick generate-chain-service "$chain_config"
+	echo "Testing the generate-jail-service command with a chain config file..."
+	if wgjail-quick generate-jail-service "$chain_config"
 	then
-		echo "The generate-chain-service command was successful."
+		echo "The generate-jail-service command with a chain config file was successful."
 		generate_chain_service_success=true
 	else
-		echo "The generate-chain-service command failed."
+		echo "The generate-jail-service command with a chain config file failed."
 		generate_chain_service_success=false
 	fi
 }
@@ -234,28 +234,28 @@ test_portforward_chain() {
 	fi
 }
 
-# Function to test the generate-chain-cmd-service command
+# Function to test generate-cmd-service with a chain config file (cmd service for the exit point)
 test_generate_chain_cmd_service() {
-	echo "Testing the generate-chain-cmd-service command..."
-	if wgjail-quick generate-chain-cmd-service "$chain_config" "$cmd"
+	echo "Testing the generate-cmd-service command with a chain config file..."
+	if wgjail-quick generate-cmd-service "$chain_config" "$cmd"
 	then
-		echo "The generate-chain-cmd-service command was successful."
+		echo "The generate-cmd-service command with a chain config file was successful."
 		generate_chain_cmd_service_success=true
 	else
-		echo "The generate-chain-cmd-service command failed."
+		echo "The generate-cmd-service command with a chain config file failed."
 		generate_chain_cmd_service_success=false
 	fi
 }
 
-# Function to test the generate-chain-portforward-service command
+# Function to test generate-portforward-service with a chain config file (portforward into the exit point)
 test_generate_chain_portforward_service() {
-	echo "Testing the generate-chain-portforward-service command..."
-	if wgjail-quick generate-chain-portforward-service "$chain_config" "$listen_address" "$port"
+	echo "Testing the generate-portforward-service command with a chain config file..."
+	if wgjail-quick generate-portforward-service "$chain_config" "$listen_address" "$port"
 	then
-		echo "The generate-chain-portforward-service command was successful."
+		echo "The generate-portforward-service command with a chain config file was successful."
 		generate_chain_portforward_service_success=true
 	else
-		echo "The generate-chain-portforward-service command failed."
+		echo "The generate-portforward-service command with a chain config file failed."
 		generate_chain_portforward_service_success=false
 	fi
 }
@@ -271,20 +271,20 @@ print_summary() {
 	print_result "Generate jail service command" "$generate_jail_service_success"
 	print_result "Generate cmd service command" "$generate_cmd_service_success"
 	print_result "Generate portforward service command" "$generate_portforward_service_success"
-	print_result "Chain-up command" "$chain_up_success"
+	print_result "Up command with chain config file" "$chain_up_success"
 	print_result "List command" "$list_success"
 	print_result "Exec command with chain config file" "$exec_chain_success"
 	print_result "Portforward command with chain config file" "$portforward_chain_success"
-	print_result "Chain-down command" "$chain_down_success"
-	print_result "Generate chain service command" "$generate_chain_service_success"
-	print_result "Generate chain cmd service command" "$generate_chain_cmd_service_success"
-	print_result "Generate chain portforward service command" "$generate_chain_portforward_service_success"
+	print_result "Down command with chain config file" "$chain_down_success"
+	print_result "Generate jail service command with chain config file" "$generate_chain_service_success"
+	print_result "Generate cmd service command with chain config file" "$generate_chain_cmd_service_success"
+	print_result "Generate portforward service command with chain config file" "$generate_chain_portforward_service_success"
 }
 
 print_help() {
 		>&2 echo "Usage: sudo test-wgjail-quick </path/to/your/wireguard_config.conf> [</path/to/second_wireguard_config.conf>]"
 		>&2 echo "You should run it as root, because otherwise, some tests can't be done."
-		>&2 echo "If you give a second wireguard config file, the chain commands (multihop) are tested too."
+		>&2 echo "If you give a second wireguard config file, the chain functionality (multihop, via a .chain file) is tested too."
 		>&2 echo "Available Options"
 		>&2 echo "-v = verbose"
 		exit 2
@@ -302,7 +302,7 @@ done
 shift $(($OPTIND - 1))
 wg_config="$1"
 
-# Optionally, a second wireguard config file can be given, which is then used to test the chain commands (multihop)
+# Optionally, a second wireguard config file can be given, which is then used to test the chain functionality (multihop)
 wg_config2="$2"
 
 # Set the username to use for the exec command
@@ -352,7 +352,7 @@ fi
 tmp_test_dir="$(mktemp -d)"
 trap "rm -rf $tmp_test_dir" EXIT
 
-# If a second wireguard config file was given, we test the chain commands (multihop).
+# If a second wireguard config file was given, we test the chain functionality (multihop) with a .chain file.
 # The chain goes: first given config file -> second given config file -> Internet
 if [ "$wg_config2" != '' ]
 then

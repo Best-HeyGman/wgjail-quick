@@ -13,40 +13,12 @@ _wgjail_quick_commands=(
 	'generate-jail-service:generate a systemd service that creates the jail'
 	'generate-cmd-service:generate a systemd template service that runs a command in the jail'
 	'generate-portforward-service:generate a systemd service that forwards a port into the jail'
-	'chain-up:create a chain of network namespaces (multihop)'
-	'chain-down:remove a chain of network namespaces'
-	'generate-chain-service:generate a systemd service that creates the chain'
-	'generate-chain-cmd-service:generate a systemd template service that runs a command in the chain exit point'
-	'generate-chain-portforward-service:generate a systemd service that forwards a port into the chain exit point'
 	'list:list the currently active wgjails'
 )
 
-# Complete a [ CONFIG_FILE | INTERFACE ] argument
-_wgjail-quick-configs() {
-	if [[ $PREFIX == */* ]]; then
-		_files -/
-		_files -g '*.conf'
-	else
-		local -a ifaces f name
-		ifaces=()
-		for f in /etc/wireguard/*.conf(N); do
-			name=${f##*/}
-			ifaces+=("${name%.conf}")
-		done
-		compadd -- $ifaces
-		_files -/
-		_files -g '*.conf'
-	fi
-}
-
-# Complete a CHAIN_CONFIG_FILE argument
-_wgjail-quick-chains() {
-	_files -/
-	_files -g '*.chain'
-}
-
-# Complete a [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] argument (for exec and
-# portforward): interface names from /etc/wireguard, directories, *.conf and *.chain files
+# Complete a [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] argument (the target argument
+# of all commands except list): interface names from /etc/wireguard, directories, *.conf and
+# *.chain files
 _wgjail-quick-configs-or-chains() {
 	if [[ $PREFIX == */* ]]; then
 		_files -/
@@ -83,7 +55,7 @@ _wgjail-quick() {
 	local cmd=$words[2]
 	case $cmd in
 		up|down|generate-jail-service)
-			(( CURRENT == 3 )) && _wgjail-quick-configs
+			(( CURRENT == 3 )) && _wgjail-quick-configs-or-chains
 			;;
 		exec)
 			case $CURRENT in
@@ -92,38 +64,17 @@ _wgjail-quick() {
 				5) _command_names -e ;;
 			esac
 			;;
-		portforward)
+		portforward|generate-portforward-service)
 			case $CURRENT in
 				3) _wgjail-quick-configs-or-chains ;;
 				4) _wgjail-quick-addresses ;;
 			esac
 			;;
-		generate-portforward-service)
-			case $CURRENT in
-				3) _wgjail-quick-configs ;;
-				4) _wgjail-quick-addresses ;;
-			esac
-			;;
 		generate-cmd-service)
 			case $CURRENT in
-				3) _wgjail-quick-configs ;;
+				3) _wgjail-quick-configs-or-chains ;;
 				4) _command_names -e ;;
 			esac
-			;;
-		generate-chain-cmd-service)
-			case $CURRENT in
-				3) _wgjail-quick-chains ;;
-				4) _command_names -e ;;
-			esac
-			;;
-		generate-chain-portforward-service)
-			case $CURRENT in
-				3) _wgjail-quick-chains ;;
-				4) _wgjail-quick-addresses ;;
-			esac
-			;;
-		chain-up|chain-down|generate-chain-service)
-			(( CURRENT == 3 )) && _wgjail-quick-chains
 			;;
 		list)
 			# takes no arguments

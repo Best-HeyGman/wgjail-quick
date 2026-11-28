@@ -27,18 +27,17 @@ we_are_root () {
 print_help () {
 	echo "
 Usage:
-wgjail-quick [ up | down ] [ CONFIG_FILE | INTERFACE ]
+wgjail-quick [ up | down ] [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ]
 wgjail-quick exec [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] USERNAME CMD_LINE
 wgjail-quick portforward [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]
-wgjail-quick generate-jail-service [ CONFIG_FILE | INTERFACE ]
-wgjail-quick generate-cmd-service [ CONFIG_FILE | INTERFACE ] CMD_LINE
-wgjail-quick generate-portforward-service [ CONFIG_FILE | INTERFACE ] LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]
-wgjail-quick chain-up CHAIN_CONFIG_FILE
-wgjail-quick chain-down CHAIN_CONFIG_FILE
-wgjail-quick generate-chain-service CHAIN_CONFIG_FILE
-wgjail-quick generate-chain-cmd-service CHAIN_CONFIG_FILE CMD_LINE
-wgjail-quick generate-chain-portforward-service CHAIN_CONFIG_FILE LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]
+wgjail-quick generate-jail-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ]
+wgjail-quick generate-cmd-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] CMD_LINE
+wgjail-quick generate-portforward-service [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] LISTEN_ADDRESS FORWARDED_PORT [ DESTINATION_PORT ]
 wgjail-quick list
+
+A CHAIN_CONFIG_FILE is detected by its .chain file ending. up/down then operate on the
+whole chain; exec/portforward and generate-cmd-service/generate-portforward-service work
+with the exit point of the chain (its last hop).
 
 More information in the manpage via 'man wgjail-quick'
 "
@@ -188,17 +187,21 @@ set_exit_hop_as_namespace () {
 	interface_name="$namespace_name"
 }
 
-# Takes a [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] argument (used by the exec and
-# portforward commands) and sets the global variables config_file, namespace_name and
-# interface_name. A chain config file is detected by its ".chain" file ending; in that
-# case the namespace of the chain's exit point (the last hop) is used, i.e. the namespace
-# in which programs run.
-parse_jail_target_argument () {
+# Takes a [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] argument (the target argument of
+# all commands except list) and sets the global variable is_chain (1 if a chain config file
+# was given, 0 otherwise), plus either config_file, namespace_name and interface_name (for a
+# WireGuard config file or interface) or chain_config_file and chain_name (for a chain config
+# file). A chain config file is detected by its ".chain" file ending; in that case
+# namespace_name and interface_name are additionally set to the exit point of the chain (the
+# last hop), i.e. the namespace in which programs run.
+parse_target_argument () {
 	if [ "$(printf '%s' "$1" | grep -E '\.chain$')" != '' ]
 	then
+		is_chain=1
 		parse_chain_config_file_argument "$1"
 		set_exit_hop_as_namespace
 	else
+		is_chain=0
 		parse_config_file_argument "$1"
 	fi
 }
@@ -293,8 +296,8 @@ jail_up_one_hop () {
 	done
 }
 
-# The namespaces that were already created by the currently running chain-up command,
-# so that they can be cleaned up if something goes wrong halfway.
+# The namespaces that were already created by the currently running up command with a
+# chain config file, so that they can be cleaned up if something goes wrong halfway.
 chain_created_namespaces=''
 
 chain_up_cleanup () {
@@ -361,14 +364,20 @@ cmd_up () {
 		exit 1
 	fi
 
-	if [ ! -f "$config_file" ]
+	if [ "$is_chain" = 1 ]
 	then
-		echo "Error: \"$config_file\" does not exist or is not a regular file." >&2
-		exit 1
-	fi
+		# A chain config file was given: create the network namespaces of the whole chain
+		chain_up
+	else
+		if [ ! -f "$config_file" ]
+		then
+			echo "Error: \"$config_file\" does not exist or is not a regular file." >&2
+			exit 1
+		fi
 
-	# We create the jail in the default network namespace
-	jail_up_one_hop "$config_file" ''
+		# We create the jail in the default network namespace
+		jail_up_one_hop "$config_file" ''
+	fi
 }
 
 cmd_down () {
@@ -377,11 +386,17 @@ cmd_down () {
 		exit 1
 	fi
 
-	# delete the network namespace
-	ip netns del "$namespace_name"
+	if [ "$is_chain" = 1 ]
+	then
+		# A chain config file was given: remove the network namespaces of the whole chain
+		chain_down
+	else
+		# delete the network namespace
+		ip netns del "$namespace_name"
 
-	# remove network namespace resolv.conf
-	rm -rf /etc/netns/"$namespace_name"
+		# remove network namespace resolv.conf
+		rm -rf /etc/netns/"$namespace_name"
+	fi
 }
 
 cmd_exec () {
@@ -466,7 +481,28 @@ cmd_portforward () {
 }
 
 cmd_generate_jail_service () {
-	echo "# copy this file to /etc/systemd/system/
+	if [ "$is_chain" = 1 ]
+	then
+		# A chain config file was given: generate a service that creates the whole chain
+		# (up/down detect the .chain ending of the config file themselves).
+		echo "# copy this file to /etc/systemd/system/
+# this has a hard dependency on wgjail-quick, which must be installed in /usr/bin
+
+[Unit]
+Description=Create network namespace chain \"$chain_name\"
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/wgjail-quick up \"$chain_config_file\"
+ExecStop=/usr/bin/wgjail-quick down \"$chain_config_file\"
+
+[Install]
+WantedBy = multi-user.target" > "$initial_pwd"/wgjail-chain-"$chain_name".service
+	else
+		echo "# copy this file to /etc/systemd/system/
 # this has a hard dependency on wgjail-quick, which must be installed in /usr/bin
 
 [Unit]
@@ -482,6 +518,7 @@ ExecStop=/usr/bin/wgjail-quick down \"$config_file\"
 
 [Install]
 WantedBy = multi-user.target" > "$initial_pwd"/wgjail-"$namespace_name".service
+	fi
 }
 
 # Writes a systemd template service that starts the given command inside the network
@@ -553,15 +590,15 @@ WantedBy=multi-user.target" > "$initial_pwd"/"$file_name_prefix"-"$base_cmd"@.se
 
 cmd_generate_cmd_service () {
 	shift 2
-	generate_cmd_service_file "wgjail-$namespace_name.service" "wgjail-$namespace_name" "$@"
-}
-
-cmd_generate_chain_cmd_service () {
-	# For a chain, the command runs in the namespace of the exit point (the last hop)
-	# and the service binds to the chain service instead of a single jail service.
-	set_exit_hop_as_namespace
-	shift 2
-	generate_cmd_service_file "wgjail-chain-$chain_name.service" "wgjail-chain-$chain_name" "$@"
+	if [ "$is_chain" = 1 ]
+	then
+		# For a chain, the command runs in the namespace of the exit point (the last hop,
+		# which parse_target_argument has set as namespace_name) and the service binds to
+		# the chain service instead of a single jail service.
+		generate_cmd_service_file "wgjail-chain-$chain_name.service" "wgjail-chain-$chain_name" "$@"
+	else
+		generate_cmd_service_file "wgjail-$namespace_name.service" "wgjail-$namespace_name" "$@"
+	fi
 }
 
 # Writes a systemd service that forwards a port into the network namespace
@@ -613,52 +650,15 @@ WantedBy=multi-user.target" > "$initial_pwd"/"$file_name_prefix"-portforward-"$l
 
 cmd_generate_portforward_service () {
 	shift 2
-	generate_portforward_service_file "wgjail-$namespace_name.service" "wgjail-$namespace_name" "$@"
-}
-
-cmd_generate_chain_portforward_service () {
-	# For a chain, the port is forwarded into the namespace of the exit point (the last
-	# hop) and the service binds to the chain service instead of a single jail service.
-	set_exit_hop_as_namespace
-	shift 2
-	generate_portforward_service_file "wgjail-chain-$chain_name.service" "wgjail-chain-$chain_name" "$@"
-}
-
-cmd_chain_up () {
-	if ! we_are_root
+	if [ "$is_chain" = 1 ]
 	then
-		exit 1
+		# For a chain, the port is forwarded into the namespace of the exit point (the
+		# last hop, which parse_target_argument has set as namespace_name) and the
+		# service binds to the chain service instead of a single jail service.
+		generate_portforward_service_file "wgjail-chain-$chain_name.service" "wgjail-chain-$chain_name" "$@"
+	else
+		generate_portforward_service_file "wgjail-$namespace_name.service" "wgjail-$namespace_name" "$@"
 	fi
-
-	chain_up
-}
-
-cmd_chain_down () {
-	if ! we_are_root
-	then
-		exit 1
-	fi
-
-	chain_down
-}
-
-cmd_generate_chain_service () {
-	echo "# copy this file to /etc/systemd/system/
-# this has a hard dependency on wgjail-quick, which must be installed in /usr/bin
-
-[Unit]
-Description=Create network namespace chain \"$chain_name\"
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/bin/wgjail-quick chain-up \"$chain_config_file\"
-ExecStop=/usr/bin/wgjail-quick chain-down \"$chain_config_file\"
-
-[Install]
-WantedBy = multi-user.target" > "$initial_pwd"/wgjail-chain-"$chain_name".service
 }
 
 cmd_list () {
@@ -681,8 +681,13 @@ cmd_list () {
 command="$1"
 
 case "$command" in
-	up|down|generate-jail-service)
-		parse_config_file_argument "$2"
+	up|down|exec|portforward|generate-jail-service|generate-cmd-service|generate-portforward-service)
+		# All these commands take a [ CONFIG_FILE | INTERFACE | CHAIN_CONFIG_FILE ] target
+		# argument; a chain config file is detected by its .chain file ending (is_chain=1).
+		# For a chain, up/down operate on the whole chain, while exec/portforward and the
+		# generate-cmd/portforward-service commands work with the exit point of the chain
+		# (its last hop), which parse_target_argument sets as namespace_name.
+		parse_target_argument "$2"
 		case "$command" in
 			up)
 				cmd_up
@@ -690,53 +695,20 @@ case "$command" in
 			down)
 				cmd_down
 				;;
-			generate-jail-service)
-				cmd_generate_jail_service
-				;;
-		esac
-		;;
-	exec|portforward)
-		# These two commands accept a CONFIG_FILE, an INTERFACE or a CHAIN_CONFIG_FILE
-		# (detected by its .chain file ending); for a chain, the exit point's namespace
-		# is used.
-		parse_jail_target_argument "$2"
-		case "$command" in
 			exec)
 				cmd_exec "$@"
 				;;
 			portforward)
 				cmd_portforward "$@"
 				;;
-		esac
-		;;
-	generate-cmd-service|generate-portforward-service)
-		parse_config_file_argument "$2"
-		case "$command" in
+			generate-jail-service)
+				cmd_generate_jail_service
+				;;
 			generate-cmd-service)
 				cmd_generate_cmd_service "$@"
 				;;
 			generate-portforward-service)
 				cmd_generate_portforward_service "$@"
-				;;
-		esac
-		;;
-	chain-up|chain-down|generate-chain-service|generate-chain-cmd-service|generate-chain-portforward-service)
-		parse_chain_config_file_argument "$2"
-		case "$command" in
-			chain-up)
-				cmd_chain_up
-				;;
-			chain-down)
-				cmd_chain_down
-				;;
-			generate-chain-service)
-				cmd_generate_chain_service
-				;;
-			generate-chain-cmd-service)
-				cmd_generate_chain_cmd_service "$@"
-				;;
-			generate-chain-portforward-service)
-				cmd_generate_chain_portforward_service "$@"
 				;;
 		esac
 		;;

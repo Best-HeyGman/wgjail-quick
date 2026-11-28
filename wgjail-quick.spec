@@ -54,9 +54,8 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 
 %changelog
 * Fri Nov 28 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.3
-- The exec and portforward commands now also accept a CHAIN_CONFIG_FILE (detected by its .chain file ending) in addition to CONFIG_FILE/INTERFACE; with a chain config file they work with the exit point of the chain (the last hop), i.e. the namespace your programs run in
-- Added generate-chain-cmd-service and generate-chain-portforward-service commands, which generate a cmd-service/portforward-service for the exit point of a chain, bound to the chain service (wgjail-chain-CHAIN.service) instead of a single jail service
-- Shell completions updated for the new commands and for chain config files as argument of exec and portforward
+- All commands except list now accept a CHAIN_CONFIG_FILE (detected by its .chain file ending) in addition to CONFIG_FILE/INTERFACE, so the separate chain-up/chain-down/generate-chain-* commands are gone: up/down operate on the whole chain, exec/portforward and generate-cmd-service/generate-portforward-service work with the exit point of the chain (the last hop), and generate-jail-service generates the chain service (wgjail-chain-CHAIN.service, calling up/down with the chain config file)
+- Shell completions updated: every target argument now also completes *.chain files
 * Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.2
 - Fixed chain-up/chain-down failing when a hop path in the chain config file contains spaces (the hop list is now newline-separated and read line by line instead of with a word-splitting for-loop)
 - The config file path in the generated jail and chain service files is now quoted, so paths with spaces work there too
