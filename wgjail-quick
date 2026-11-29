@@ -678,7 +678,7 @@ case "$command" in
 		# For a chain, up/down operate on the whole chain, while exec/portforward and the
 		# generate-cmd/portforward-service commands work with the exit point of the chain
 		# (its last hop), which parse_target_argument sets as namespace_name.
-		parse_target_argument "$1"
+		parse_target_argument "$2"
 		shift 2
 		case "$command" in
 			up)

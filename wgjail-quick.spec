@@ -53,7 +53,7 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 %{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %changelog
-* Fri Nov 28 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.3
+* Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.3
 - All commands except list now accept a CHAIN_CONFIG_FILE (detected by its .chain file ending) in addition to CONFIG_FILE/INTERFACE, so the separate chain-up/chain-down/generate-chain-* commands are gone: up/down operate on the whole chain, exec/portforward and generate-cmd-service/generate-portforward-service work with the exit point of the chain (the last hop), and generate-jail-service generates the chain service (wgjail-chain-CHAIN.service, calling up/down with the chain config file)
 - Shell completions updated: every target argument now also completes *.chain files
 * Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.2
