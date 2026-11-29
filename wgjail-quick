@@ -670,7 +670,6 @@ cmd_list () {
 
 ### Main ###
 command="$1"
-shift
 
 case "$command" in
 	up|down|exec|portforward|generate-jail-service|generate-cmd-service|generate-portforward-service)
@@ -680,7 +679,7 @@ case "$command" in
 		# generate-cmd/portforward-service commands work with the exit point of the chain
 		# (its last hop), which parse_target_argument sets as namespace_name.
 		parse_target_argument "$1"
-		shift
+		shift 2
 		case "$command" in
 			up)
 				cmd_up
