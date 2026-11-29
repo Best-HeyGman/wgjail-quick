@@ -1,5 +1,5 @@
 Name:       wgjail-quick
-Version:    1.2.0
+Version:    1.2.1
 Release:    1%{?dist}
 Summary:    A tool to create a Wireguard jail for split tunneling and killswitch
 License:    GPL-3.0-or-later
@@ -53,6 +53,8 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 %{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %changelog
+* Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1-1
+- Added default route for ipv6
 * Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0-1
 - All commands except list now accept a CHAIN_CONFIG_FILE (detected by its .chain file ending) in addition to CONFIG_FILE/INTERFACE, up/down operate on the whole chain, exec/portforward and generate-cmd-service/generate-portforward-service work with the exit point of the chain (the last hop), and generate-jail-service generates the chain service (wgjail-chain-CHAIN.service, calling up/down with the chain config file)
 - Manpage now has a NAME section (so whatis/apropos find it) and includes the Description and Dependencies sections; it is generated from the README by the new generate-manpage.sh script
