@@ -1,5 +1,5 @@
 Name:       wgjail-quick
-Version:    1.2.3
+Version:    1.2.0
 Release:    1%{?dist}
 Summary:    A tool to create a Wireguard jail for split tunneling and killswitch
 License:    GPL-3.0-or-later
@@ -53,25 +53,15 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 %{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %changelog
-* Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.3-1
-- All commands except list now accept a CHAIN_CONFIG_FILE (detected by its .chain file ending) in addition to CONFIG_FILE/INTERFACE, so the separate chain-up/chain-down/generate-chain-* commands are gone: up/down operate on the whole chain, exec/portforward and generate-cmd-service/generate-portforward-service work with the exit point of the chain (the last hop), and generate-jail-service generates the chain service (wgjail-chain-CHAIN.service, calling up/down with the chain config file)
-- Shell completions updated: every target argument now also completes *.chain files
-* Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.2-1
-- Fixed chain-up/chain-down failing when a hop path in the chain config file contains spaces (the hop list is now newline-separated and read line by line instead of with a word-splitting for-loop)
-- The config file path in the generated jail and chain service files is now quoted, so paths with spaces work there too
-- README now documents the full dependency list (sudo, iproute), the naming rules for config and chain files, the config file requirements (Address=, DNS=, file permissions), which commands need root, the exec command's single-argument shell parsing and GUI caveats, and that the portforward listener runs on the host
+* Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0-1
+- All commands except list now accept a CHAIN_CONFIG_FILE (detected by its .chain file ending) in addition to CONFIG_FILE/INTERFACE, up/down operate on the whole chain, exec/portforward and generate-cmd-service/generate-portforward-service work with the exit point of the chain (the last hop), and generate-jail-service generates the chain service (wgjail-chain-CHAIN.service, calling up/down with the chain config file)
 - Manpage now has a NAME section (so whatis/apropos find it) and includes the Description and Dependencies sections; it is generated from the README by the new generate-manpage.sh script
 - Spec file: added Requires: iproute and Requires: sudo
-* Fri Nov 27 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1-1
 - Added shell completion (tab completion) for bash, zsh and fish in completion/
 - Fixed exec command on systems where /etc/resolv.conf is a symlink (e.g. systemd-resolved on Fedora): bubblewrap cannot mount onto a symlink, so the jail's resolv.conf is now mapped onto the symlink's target
 - Fixed exec command losing quoting of command-line arguments and added support for numeric UIDs (sudo needs "#<uid>")
 - Fixed generate-cmd-service losing quoting of arguments in the generated ExecStart line
-- Fixed chain-down aborting when one hop's namespace is already gone; it now cleans up the remaining hops
 - The namespace resolv.conf is now always created (empty if the config has no DNS= line)
-- Clearer error messages
-* Thu Oct 15 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0-1
-- Added chain-up, chain-down, generate-chain-service and list commands for multihop WireGuard chains
 * Wed Apr 22 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.1.1-1
 - Added instructions for usage with Quadlets
 - Fixed typos
