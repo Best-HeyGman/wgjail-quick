@@ -705,7 +705,7 @@ cmd_list () {
 	do
 		if ip netns exec "$jail" wg show "$jail" > /dev/null 2>&1
 		then
-			echo "$jail"
+			printf '%s\n' "$jail"
 		fi
 	done
 }
