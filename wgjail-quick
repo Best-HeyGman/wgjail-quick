@@ -104,7 +104,7 @@ parse_config_file_argument () {
 	namespace_name="$resolved_config_name"
 	interface_name="$namespace_name"
 
-	if ! echo "$namespace_name" | grep -q -E "$namespace_name_regex"
+	if ! printf '%s\n' "$namespace_name" | grep -q -E "$namespace_name_regex"
 	then
 		echo "$1 is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
 		exit 1
@@ -132,7 +132,7 @@ parse_chain_config_file_argument () {
 		exit 1
 	fi
 
-	if ! echo "$chain_name" | grep -q -E "$chain_name_regex"
+	if ! printf '%s\n' "$chain_name" | grep -q -E "$chain_name_regex"
 	then
 		echo "Error: \"$chain_name\" (the basename of \"$1\" without the .chain ending) is not a valid chain name. It must match the regex: $chain_name_regex, because it is used in the file names of the generated systemd services, and systemd unit names do not allow other characters." >&2
 		exit 1
@@ -190,7 +190,7 @@ read_chain_hops () {
 	do
 		resolve_config_argument "$hop_argument"
 		hop_name="$resolved_config_name"
-		if ! echo "$hop_name" | grep -q -E "$namespace_name_regex"
+		if ! printf '%s\n' "$hop_name" | grep -q -E "$namespace_name_regex"
 		then
 			echo "$hop_argument is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
 			exit 1
