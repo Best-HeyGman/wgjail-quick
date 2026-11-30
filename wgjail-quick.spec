@@ -1,19 +1,17 @@
 Name:       wgjail-quick
-Version:    1.2.1
+Version:    1.2.2
 Release:    1%{?dist}
 Summary:    A tool to create a Wireguard jail for split tunneling and killswitch
 License:    GPL-3.0-or-later
 URL:        https://github.com/Best-HeyGman/wgjail-quick
 Source:     https://github.com/Best-HeyGman/wgjail-quick/archive/refs/tags/v%{version}.tar.gz
+BuildArch:  noarch
 
 Requires:   wireguard-tools
 Requires:   socat
 Requires:   bubblewrap
 Requires:   iproute
 Requires:   sudo
-Supplements: (wgjail-quick and bash-completion)
-Supplements: (wgjail-quick and zsh)
-Supplements: (wgjail-quick and fish)
 
 %description
 Wgjail-quick gives you the ability to create a "Wireguard jail", i.e. a network
@@ -25,8 +23,6 @@ reasons why you would want to do this:
    connection
 2. To prevent a program from using your normal internet connection in case the
    wireguard vpn connection is shut down / crashes (a killswitch).
-
-%global debug_package %{nil}
 
 %prep
 %setup -q
@@ -46,6 +42,7 @@ install -m 0644 completion/_wgjail-quick %{buildroot}/%{_datadir}/zsh/site-funct
 install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %files
+%license LICENSE
 %{_bindir}/wgjail-quick
 %{_mandir}/man8/wgjail-quick.8*
 %{_datadir}/bash-completion/completions/wgjail-quick
@@ -53,6 +50,8 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 %{_datadir}/fish/vendor_completions.d/wgjail-quick.fish
 
 %changelog
+* Mon Nov 30 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.2-1
+- Transitioned spec file to BuildArch: noarch
 * Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1-1
 - Added default route for ipv6
 * Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0-1
