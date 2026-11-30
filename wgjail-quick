@@ -24,8 +24,8 @@ namespace_name_regex='^[a-zA-Z0-9_=+.-]{1,15}$'
 # be a valid systemd unit name component and may only contain these characters.
 chain_name_regex='^[a-zA-Z0-9_.-]+$'
 
-# The namespaces that were already created by the currently running up command with a
-# chain config file, so that they can be cleaned up if something goes wrong halfway.
+# The namespaces that were already created by the currently running up command,
+# so that they can be cleaned up if something goes wrong halfway.
 chain_created_namespaces=''
 
 
