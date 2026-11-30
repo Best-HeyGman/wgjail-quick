@@ -60,7 +60,7 @@ This name must match the regex `^[a-zA-Z0-9_=+.-]{1,15}$` (at most 15 characters
 
 CMD_LINE is a command with command-line arguments that you want to execute in the namespace.
 
-CHAIN_CONFIG_FILE is a path to a chain config file, e.g., mychain.chain. It is detected by its ".chain" file ending. Every line in a chain config file is the path to a WireGuard config file (or the name of a WireGuard interface in /etc/wireguard) of one hop of the chain; the path may contain spaces. The first line is the entry point (the hop closest to your PC), the last line is the exit point (the namespace your programs run in). Empty lines and comments (#) are ignored. For example:
+CHAIN_CONFIG_FILE is a path to a chain config file, e.g., mychain.chain. It is detected by its ".chain" file ending. Every line in a chain config file is the path to a WireGuard config file (or the name of a WireGuard interface in /etc/wireguard) of one hop of the chain; the path may contain spaces, quoted or not (one pair of matching surrounding quotes is stripped). The first line is the entry point (the hop closest to your PC), the last line is the exit point (the namespace your programs run in). Empty lines and lines starting with # (comments) are ignored; a # anywhere else is part of the path. For example:
 
 ```
 /home/root/hop1.conf

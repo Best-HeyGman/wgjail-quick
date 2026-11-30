@@ -62,34 +62,47 @@ del_namespace () {
 	rm -rf /etc/netns/"$namespace_to_del"
 }
 
+# Resolves a [ CONFIG_FILE | INTERFACE ] argument to the absolute path of a WireGuard config
+# file and derives the namespace/interface name from it. Sets the global variables
+# resolved_config_file (the absolute path) and resolved_config_name (the file's basename
+# without the .conf ending). Rules, like wg-quick:
+# - an absolute path is used as it is,
+# - a relative path ending in .conf is resolved against the working directory the user
+#   started the program in,
+# - anything else is an interface name and is looked up as /etc/wireguard/<name>.conf.
+resolve_config_argument () {
+	resolved_config_file="$1"
+	resolved_config_name=$(basename "$resolved_config_file" | sed 's/\.conf$//')
+
+	if [ "$(printf '%s' "$resolved_config_file" | grep -E '^/')" = '' ]
+	then
+		if [ "$(printf '%s' "$resolved_config_file" | grep -E '\.conf$')" = '' ]
+		then
+			resolved_config_file=/etc/wireguard/"$resolved_config_name".conf
+		else
+			resolved_config_file="$initial_pwd"/"$resolved_config_file"
+		fi
+	fi
+}
+
 # Takes a config file argument (CONFIG_FILE or INTERFACE) and sets the global variables
 # config_file (the resolved absolute path), namespace_name and interface_name.
-# If it is an absolute path to a .conf file, it's fine as it is.
-# If just a .conf file was given, prepend the path to where we are right now to make it absolute.
-# If just an interface name was given, without path or .conf, assume it is in /etc/wireguard/ , just like wg-quick does.
 parse_config_file_argument () {
-	config_file="$1"
-	namespace_name=$(basename "$config_file" | sed  's/.conf$//')
-	interface_name="$namespace_name"
-
-	if [ "$config_file" = '' ]
+	if [ "$1" = '' ]
 	then
 		print_help
 		exit 1
-	elif ! echo "$namespace_name" | grep -q -E "$namespace_name_regex"
-	then
-		echo "$config_file is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
-		exit 1
 	fi
 
-	if [ "$(echo "$config_file" | grep -E '^/')" = '' ]
+	resolve_config_argument "$1"
+	config_file="$resolved_config_file"
+	namespace_name="$resolved_config_name"
+	interface_name="$namespace_name"
+
+	if ! echo "$namespace_name" | grep -q -E "$namespace_name_regex"
 	then
-		if [ "$(echo "$config_file" | grep -E '.conf$')" = '' ]
-		then
-			config_file=/etc/wireguard/"$interface_name".conf
-		else
-			config_file="$initial_pwd"/"$config_file"
-		fi
+		echo "$1 is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
+		exit 1
 	fi
 }
 
@@ -97,20 +110,8 @@ parse_config_file_argument () {
 # following the same rules as the [ CONFIG_FILE | INTERFACE ] argument of the other commands.
 # Prints the resolved path.
 resolve_hop_config_file () {
-	hop_argument="$1"
-	hop_name=$(basename "$hop_argument" | sed 's/.conf$//')
-
-	if [ "$(echo "$hop_argument" | grep -E '^/')" = '' ]
-	then
-		if [ "$(echo "$hop_argument" | grep -E '.conf$')" = '' ]
-		then
-			hop_argument=/etc/wireguard/"$hop_name".conf
-		else
-			hop_argument="$initial_pwd"/"$hop_argument"
-		fi
-	fi
-
-	echo "$hop_argument"
+	resolve_config_argument "$1"
+	echo "$resolved_config_file"
 }
 
 # Takes a chain config file argument and sets the global variables chain_config_file (the resolved
@@ -118,7 +119,7 @@ resolve_hop_config_file () {
 # a generated systemd service file).
 parse_chain_config_file_argument () {
 	chain_config_file="$1"
-	chain_name=$(basename "$chain_config_file" | sed 's/.chain$//')
+	chain_name=$(basename "$chain_config_file" | sed 's/\.chain$//')
 
 	if [ "$chain_config_file" = '' ]
 	then
@@ -141,13 +142,28 @@ parse_chain_config_file_argument () {
 	fi
 }
 
-# Reads the hops from the chain config file (one hop per line, empty lines and lines starting
+# Reads the hops from the chain config file (one hop per line; empty lines and lines starting
 # with # are ignored) and validates them. Sets the global variable hop_list, in which every hop
-# is one entry, separated by a newline (so that hop paths may contain spaces), in the order in
-# which it appears in the chain config file: the first line is the entry point (closest to your
-# PC) and the last line is the exit point (the namespace your programs run in).
+# is one entry, separated by a newline, in the order in which it appears in the chain config
+# file: the first line is the entry point (closest to your PC) and the last line is the exit
+# point (the namespace your programs run in).
 read_chain_hops () {
-	hop_list=$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$chain_config_file")
+	# Every line is one hop, taken as it is; a path may contain spaces, quoted or not.
+	# One pair of matching surrounding quotes is stripped silently, if present.
+	# Only whole lines starting with # are comments; a # anywhere else is part of the
+	# hop path. The pipe is fine here: the loop only prints, and hop_list captures its
+	# output.
+	hop_list=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/d' "$chain_config_file" | while IFS= read -r hop_line
+	do
+		case "$hop_line" in
+			\"*\") hop_line=${hop_line#\"}; hop_line=${hop_line%\"} ;;
+			\'*\') hop_line=${hop_line#\'}; hop_line=${hop_line%\'} ;;
+		esac
+		if [ "$hop_line" != '' ]
+		then
+			printf '%s\n' "$hop_line"
+		fi
+	done)
 	if [ "$hop_list" = '' ]
 	then
 		echo "Error: \"$chain_config_file\" contains no hops. Every line in a chain config file has to be a path to a WireGuard config file (or the name of a WireGuard interface in /etc/wireguard)." >&2
@@ -161,7 +177,8 @@ read_chain_hops () {
 	# keeps the loop in this shell, so hop_name_list is still set when the loop ends.
 	while IFS= read -r hop_argument
 	do
-		hop_name=$(basename "$hop_argument" | sed 's/.conf$//')
+		resolve_config_argument "$hop_argument"
+		hop_name="$resolved_config_name"
 		if ! echo "$hop_name" | grep -q -E "$namespace_name_regex"
 		then
 			echo "$hop_argument is not a valid interface name. Please make sure it looks like this regex: $namespace_name_regex" >&2
@@ -190,7 +207,8 @@ set_exit_hop_as_namespace () {
 	# hop_list is newline-separated and hop paths may contain spaces, so we take the
 	# last line with tail instead of word-splitting.
 	exit_hop_argument=$(printf '%s\n' "$hop_list" | tail -n 1)
-	namespace_name=$(basename "$exit_hop_argument" | sed 's/.conf$//')
+	resolve_config_argument "$exit_hop_argument"
+	namespace_name="$resolved_config_name"
 	interface_name="$namespace_name"
 }
 
@@ -230,7 +248,19 @@ jail_up_one_hop () {
 	hop_config_file="$1"
 	base_namespace="$2"
 
-	namespace_name=$(basename "$hop_config_file" | sed 's/.conf$//')
+	# Check here (and not only in cmd_up) so that a missing hop config file of a
+	# chain also produces this clear error message, in the main shell, so that
+	# set -e plus the EXIT trap still clean up the namespaces created so far.
+	if [ ! -f "$hop_config_file" ]
+	then
+		echo "Error: \"$hop_config_file\" does not exist or is not a regular file." >&2
+		exit 1
+	fi
+
+	# hop_config_file is already an absolute path here, so this only derives the
+	# namespace/interface name from it (path resolution would be a no-op).
+	resolve_config_argument "$hop_config_file"
+	namespace_name="$resolved_config_name"
 	interface_name="$namespace_name"
 
 	# We parse the config file

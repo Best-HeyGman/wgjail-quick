@@ -110,10 +110,12 @@ CHAIN_CONFIG_FILE is a path to a chain config file, e.g., mychain.chain.
 It is detected by its \(lq.chain\(rq file ending.
 Every line in a chain config file is the path to a WireGuard config file
 (or the name of a WireGuard interface in /etc/wireguard) of one hop of
-the chain; the path may contain spaces.
+the chain; the path may contain spaces, quoted or not (one pair of
+matching surrounding quotes is stripped).
 The first line is the entry point (the hop closest to your PC), the last
 line is the exit point (the namespace your programs run in).
-Empty lines and comments (#) are ignored.
+Empty lines and lines starting with # (comments) are ignored; a #
+anywhere else is part of the path.
 For example:
 .IP
 .EX
