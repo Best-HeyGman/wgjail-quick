@@ -19,6 +19,11 @@ export LC_ALL=POSIX
 # 2. the name of the WireGuard interface inside the network namespace.
 namespace_name_regex='^[a-zA-Z0-9_=+.-]{1,15}$'
 
+# The name of a chain config file (its basename without the .chain ending) is used in the
+# file names of the generated systemd services (wgjail-chain-NAME.service etc.), so it must
+# be a valid systemd unit name component and may only contain these characters.
+chain_name_regex='^[a-zA-Z0-9_.-]+$'
+
 # The namespaces that were already created by the currently running up command with a
 # chain config file, so that they can be cleaned up if something goes wrong halfway.
 chain_created_namespaces=''
@@ -124,6 +129,12 @@ parse_chain_config_file_argument () {
 	if [ "$chain_config_file" = '' ]
 	then
 		print_help
+		exit 1
+	fi
+
+	if ! echo "$chain_name" | grep -q -E "$chain_name_regex"
+	then
+		echo "Error: \"$chain_name\" (the basename of \"$1\" without the .chain ending) is not a valid chain name. It must match the regex: $chain_name_regex, because it is used in the file names of the generated systemd services, and systemd unit names do not allow other characters." >&2
 		exit 1
 	fi
 

@@ -130,6 +130,12 @@ TOR network works.
 The exit point (here: hop3) is the namespace your programs run in, like
 with any other jail.
 Every hop needs a unique name.
+The chain\(cqs name (the basename of the chain config file before the
+\f[CR].chain\f[R] ending) must match the regex
+\f[CR]\(ha[a\-zA\-Z0\-9_.\-]+$\f[R], because it is used in the file
+names of the generated systemd services
+(\f[CR]wgjail\-chain\-CHAIN.service\f[R] etc.), and systemd unit names
+do not allow other characters.
 .PP
 All commands except \f[CR]list\f[R] accept a CHAIN_CONFIG_FILE in
 addition to CONFIG_FILE and INTERFACE; it is detected by its

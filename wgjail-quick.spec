@@ -54,6 +54,7 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 - Transitioned spec file to BuildArch: noarch
 - Removed the need to create a temporary file in /tmp
 - Now single hop gets cleaned up correctly if the up command fails
+- Chain names are now validated (the basename before the .chain ending must match ^[a-zA-Z0-9_.-]+$) so the generated systemd service file names are always valid unit names
 * Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1-1
 - Added default route for ipv6
 * Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0-1

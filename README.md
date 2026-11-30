@@ -68,7 +68,7 @@ hop2
 hop3
 ```
 
-means: PC -> hop1 -> hop2 -> hop3 -> Internet. Every hop adds another layer of WireGuard encryption, similar to how the TOR network works. The exit point (here: hop3) is the namespace your programs run in, like with any other jail. Every hop needs a unique name.
+means: PC -> hop1 -> hop2 -> hop3 -> Internet. Every hop adds another layer of WireGuard encryption, similar to how the TOR network works. The exit point (here: hop3) is the namespace your programs run in, like with any other jail. Every hop needs a unique name. The chain's name (the basename of the chain config file before the `.chain` ending) must match the regex `^[a-zA-Z0-9_.-]+$`, because it is used in the file names of the generated systemd services (`wgjail-chain-CHAIN.service` etc.), and systemd unit names do not allow other characters.
 
 All commands except `list` accept a CHAIN_CONFIG_FILE in addition to CONFIG_FILE and INTERFACE; it is detected by its ".chain" file ending. What a command does with a chain config file:
 - `up` / `down` operate on the whole chain (create/remove all hops),
