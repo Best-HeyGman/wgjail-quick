@@ -52,6 +52,8 @@ install -m 0644 completion/wgjail-quick.fish %{buildroot}/%{_datadir}/fish/vendo
 %changelog
 * Mon Nov 30 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.2-1
 - Transitioned spec file to BuildArch: noarch
+- Removed the need to create a temporary file in /tmp
+- Now single hop gets cleaned up correctly if the up command fails
 * Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.1-1
 - Added default route for ipv6
 * Sun Nov 29 2026 Stephan Hegemann <stephanhegemann@pm.me> - 1.2.0-1
