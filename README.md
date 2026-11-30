@@ -28,8 +28,6 @@ Completion files for bash, zsh and fish are in the `completion/` directory. Copy
 - `completion/_wgjail-quick` → `/usr/share/zsh/site-functions/_wgjail-quick`
 - `completion/wgjail-quick.fish` → `/usr/share/fish/vendor_completions.d/wgjail-quick.fish`
 
-They complete the subcommands, and for the target argument WireGuard config files, interface names from `/etc/wireguard` and chain config files (`*.chain`), and for `exec` also the username and the command to run, and for `portforward` the listen address.
-
 ## Distribution Packages
 I wrote wgjail-quick with packaging for Linux distributions in mind, so please feel free to do so for whatever distribution you would like.  
 
@@ -103,7 +101,7 @@ The connection is forwarded to localhost:DESTINATION_PORT inside the namespace. 
 
 ## generate-jail-service
 Generates a systemd service that creates a network namespace, like with the up command. Result will be saved to the current directory (`./wgjail-NAMESPACE.service`). If a CHAIN_CONFIG_FILE is given, a service that creates the whole chain is generated instead (`./wgjail-chain-CHAIN.service`, calling `up`/`down` with the chain config file).  
-This service will expect to find the configuration file at the same absolute path on every start. Make sure you generate the service either with the absolute path to where the config file will be permanently, or, if you plan to put the config file into '/etc/wireguard/CONFIG_FILE.conf', it is enough to give the filename before the '.conf' without any path. The same applies to a chain config file: give its absolute path.
+This service will expect to find the configuration file at the same absolute path on every start. Make sure you generate the service either with the absolute path to where the config file will be permanently, or, if you plan to put the config file into '/etc/wireguard/CONFIG_FILE.conf', it is enough to give the filename before the '.conf' without any path. For a chain config file: give its absolute path.
 
 ## generate-cmd-service
 Generates a systemd template service that starts the given command inside the given network namespace, like the exec keyword.  

@@ -464,8 +464,15 @@ cmd_exec () {
 
 	# sudo -u accepts a username or a UID in the form "#<uid>"
 	case "$username" in
-		*[!0-9]*|'') ;;
-		*) username="#$username" ;;
+		'')
+			echo "username is empty" >&2
+			exit 1
+			;;
+		*[!0-9]*)
+			;; # contains a non digit character; leave unchanged
+		*)
+			username="#$username"
+			;;
 	esac
 
 	# Not every gui program will work this way. Firefox does not. I worked some time on getting all gui programs to work, but that escalated rather quickly, so I decided to just leave that rabbit hole alone for now. Maybe some other time. If you want to get most gui applications working somewhat, then add "dbus-run-session" before the command. The program will, however, not be able to output Audio. Also maybe other quirks.
