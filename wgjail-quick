@@ -271,13 +271,7 @@ jail_up_one_hop () {
 		ip -n "$base_namespace" link set "$interface_name" netns "$namespace_name"
 	fi
 
-	# The set umask is valid only inside the brackets
-	(
-		umask 077
-		wg-quick strip "$hop_config_file" > /tmp/"$namespace_name".conf
-		ip netns exec "$namespace_name" wg setconf "$interface_name" /tmp/"$namespace_name".conf
-		rm -f /tmp/"$namespace_name".conf
-	)
+	wg-quick strip "$hop_config_file" | ip netns exec "$namespace_name" wg setconf "$interface_name" /dev/stdin
 
 	# Now we set the ips for the wireguard connection. Also works for IPv6
 	for ip in $local_ip_list
