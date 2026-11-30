@@ -248,6 +248,10 @@ jail_up_one_hop () {
 
 	# We create the network namespace
 	ip netns add "$namespace_name"
+	
+	# Register the namespace immediately, so that the EXIT trap installed by
+	# cmd_up / chain_up removes it again if anything below fails.
+	chain_created_namespaces="$chain_created_namespaces $namespace_name"
 
 	# Add a loopback interface
 	ip -n "$namespace_name" link set lo up
@@ -321,7 +325,6 @@ chain_up () {
 	while IFS= read -r hop_argument
 	do
 		jail_up_one_hop "$(resolve_hop_config_file "$hop_argument")" "$previous_jail"
-		chain_created_namespaces="$chain_created_namespaces $namespace_name"
 		previous_jail="$namespace_name"
 	done <<WGJAIL_QUICK_HOP_LIST_END
 $hop_list
@@ -366,7 +369,11 @@ cmd_up () {
 		fi
 
 		# We create the jail in the default network namespace
+		# Remove the namespace again if something goes wrong halfway, so that no
+		# half-built jail is left behind (chain_up does the same for a chain).
+		trap chain_up_cleanup EXIT
 		jail_up_one_hop "$config_file" ''
+		trap - EXIT
 	fi
 }
 
