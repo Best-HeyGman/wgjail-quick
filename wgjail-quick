@@ -242,6 +242,33 @@ parse_target_argument () {
 	fi
 }
 
+# Prints the contents of a WireGuard config file without the [Interface] keys that
+# wg setconf does not understand and that wg-quick takes care of itself: Address, DNS,
+# MTU, Table, PreUp, PostUp, PreDown, PostDown and SaveConfig. Everything else
+# (including comments and the whitespace of the remaining lines) is printed as it is,
+# exactly like "wg-quick strip" does.
+# We do this here instead of calling "wg-quick strip", because the AppArmor profiles that
+# some distributions (apparmor >= 5.0) ship for wg-quick and wg only allow them to read
+# config files below /etc/wireguard, while a config file can be anywhere.
+strip_config () {
+	awk '
+	function trimkey(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+	{
+		line = $0
+		sub(/^[[:blank:]]+/, "", line); sub(/[[:blank:]]+$/, "", line)
+		value = line
+		comment = index(value, "#"); if (comment) value = substr(value, 1, comment - 1)
+		key = value
+		eq = index(key, "="); if (eq) key = substr(key, 1, eq - 1)
+		key = trimkey(key)
+		if (key ~ /^\[/) interface_section = 0
+		if (tolower(key) == "[interface]") interface_section = 1
+		if (interface_section && tolower(key) ~ /^(address|dns|mtu|table|preup|predown|postup|postdown|saveconfig)$/) next
+		print line
+	}
+	' "$1"
+}
+
 # Creates one hop of a jail: a new network namespace with a WireGuard interface defined in the
 # given config file inside it. Sets the global variable namespace_name to the name of the
 # created network namespace.
@@ -316,7 +343,23 @@ jail_up_one_hop () {
 		ip -n "$base_namespace" link set "$interface_name" netns "$namespace_name"
 	fi
 
-	wg-quick strip "$hop_config_file" | ip netns exec "$namespace_name" wg setconf "$interface_name" /dev/stdin
+	# The status of a pipeline is the status of its last command, so the result of the
+	# strip step has to be captured first - otherwise a failing strip would go unnoticed:
+	# wg setconf accepts an empty config, the jail would come up with an interface
+	# without any peer, and everything would look like it worked while the programs in
+	# the jail cannot reach anything at all.
+	if ! stripped_config=$(strip_config "$hop_config_file")
+	then
+		echo "Error: could not read \"$hop_config_file\". The error message of the strip step is above." >&2
+		exit 1
+	fi
+	# The config goes to wg over stdin: the AppArmor profile "wg" (apparmor >= 5.0) limits
+	# wg to config files below /etc/wireguard as well, but pipes are not mediated.
+	if ! printf '%s\n' "$stripped_config" | ip netns exec "$namespace_name" wg setconf "$interface_name" /dev/stdin
+	then
+		echo "Error: wg setconf could not apply \"$hop_config_file\". The error message of wg is above." >&2
+		exit 1
+	fi
 
 	# Now we set the ips for the wireguard connection. Also works for IPv6
 	for ip in $local_ip_list
